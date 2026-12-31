@@ -1,0 +1,31 @@
+# Rust / Cargo
+/target/
+**/*.rs.bk
+*.pdb
+
+# Release / Packaging outputs
+/dist/
+
+# Lean 4 / Lake build debris
+/proofs/.lake/
+/proofs/lake-packages/
+*.olean
+*.ilean
+*.trace
+
+# Fuzz & Kani build/crash artifacts
+/fuzz/target/
+/fuzz/artifacts/
+/fuzz/corpus/
+*.kani/
+
+# Temporary splice test debris
+.kerf-tmp-*
+
+# Editor & OS files
+.DS_Store
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
