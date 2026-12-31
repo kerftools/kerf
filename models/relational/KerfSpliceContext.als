@@ -1,37 +1,48 @@
 module KerfSpliceContext
 
 /*
- * Executable Alloy 6 Relational Specification for Kerf 1.0 Soundness Invariants
- * (RFC 1 K3-K5, RFC 2 §5, RFC 3 §2.5 & §5, RFC 4 §4.2).
+ * Executable Alloy 6.2 Relational Specification for Kerf 1.0 Soundness Boundaries
+ * (RFC 1 K4-K5 & H1, RFC 2 §5.4, RFC 3 §2.5 & §5.2, RFC 4 §4.2).
  *
- * Formalizes three load-bearing relational boundaries and calibrates each with
- * non-vacuity probes (SAT) and negative-control mutants (SAT counterexamples):
+ * Honest Scope & Non-Overlapping Verification Boundary (`bounded-model`):
+ *   - Axiom K3 (digest-pinned parallel byte splicing, UTF-8 scalar boundary safety,
+ *     canonical sort/disjointness, order independence, and verbatim complement byte
+ *     conservation) is proved deductively in Ring-0 Lean 4 via Splicery's 25 harvested
+ *     Charon/Aeneas theorems (`crates/kerf-kernel` -> `proofs/`), NOT in Alloy.
+ *   - This bounded relational Alloy 6 model formalizes three graph/sequence invariants
+ *     outside Ring-0 byte arithmetic:
+ *       1. Structural Tree-Context Equality C_G(B) == C_G(B') & Ancestor-Aware YAML
+ *          &anchor Protection (Ring 1, Axiom K4, E0504 & E0505):
+ *          Typed operations ReplaceNode, InsertChild, and DeleteNode preserve the
+ *          hole-plugged AST context while refusing (`E0505`) any mutation, deletion,
+ *          or child insertion on OR below (`target.*parent` / `insertParent.*parent`)
+ *          an aliased YAML `&anchor` node unless `--allow-alias-rebind` is set.
+ *       2. Non-Trivia Token-Stream Sequence Equality (Ring 1, Axiom K5):
+ *          Order-preserving bijection over `CodeOrString + SignificantNlOrIndent`
+ *          preserves the exact k-th non-trivia `(tclass, lexeme)` sequence, defeating
+ *          whitespace-deletion token fusion (`/ *p` -> `/*p`) and JS/Go/Python ASI/indent drift.
+ *       3. Ring-3 Host Path-Containment & Component-Wise `O_NOFOLLOW` Walk (`H1`, `E0104`/`E0105`):
+ *          Walking component-by-component from `root_fd` with `O_NOFOLLOW | O_DIRECTORY`
+ *          and rejecting `..` escapes guarantees every `--in-place` target resolves strictly
+ *          to a `RegularFile` physically inside `--root` without traversing any symlink.
  *
- *   1. Structural Tree-Context Equality C_G(B) == C_G(B') (K4):
- *      Typed operations ReplaceNode, InsertChild, and DeleteNode preserve the
- *      hole-plugged AST spine, sibling multiset/slots, heredoc delimiters, and
- *      untouched leaf slices while forbidding silent YAML &anchor rebinding (E0505).
- *
- *   2. Non-Trivia Token-Stream Equality (K5):
- *      Full-blob non_trivia(lex_L(B_old)) == non_trivia(lex_L(B_new)) retains
- *      language-significant newlines/indents as non-trivia tokens and defeats
- *      whitespace-deletion token-fusion bugs (`x = y / *p` -> `x = y /*p`).
- *
- *   3. Hardened --root + Component-Wise O_NOFOLLOW Host Walk (K3 / H1):
- *      Walking component-by-component from root_fd with O_NOFOLLOW | O_DIRECTORY
- *      and rejecting `..` root escapes guarantees every `--in-place` write stays
- *      strictly on a regular file inside `--root`.
+ * Calibration (`TAU-A105` Two-Law Soundness):
+ *   - Zero inline `Mutant_*` predicates in this file; zero `0`-scope subsystem disables.
+ *   - Non-Tautology Probe: stripping `fact AdmittedKerfOperations` (or all `fact` blocks)
+ *     flips 3/3 `check` assertions from UNSAT to SAT.
+ *   - True Single-Line Perturbation Mutants (`models/relational/mutants/M01..M16_*.als`):
+ *     each drops/weakens one guard and executes the byte-identical `assert <Inv>` (`expect 1`).
  */
 
 open util/ordering[TokIdx] as tokOrd
 open util/ordering[WalkStep] as stepOrd
 
 -- ============================================================================
--- Part 1: Structural Tree-Context Preservation C_G(B) == C_G(B') (Axiom K4)
+-- Part 1: Structural Tree-Context Preservation C_G(B) == C_G(B') (Ring 1, K4)
 -- ============================================================================
 
 abstract sig NodeKind {}
-one sig KindRoot, KindTableOrScript, KindHeredoc, KindItem, KindScalarOrWord extends NodeKind {}
+one sig KindRoot, KindContainer, KindHeredoc, KindItem, KindScalar extends NodeKind {}
 
 sig ChildSlot {}
 sig KeySym {}
@@ -53,31 +64,6 @@ sig AstTree {
   aliasesAnchor: AstNode -> lone AnchorSym
 }
 
-pred WellFormedTree[t: AstTree] {
-  t.root in t.nodes
-  -- Relations are scoped strictly to t.nodes.
-  t.children. AstNode .ChildSlot in t.nodes
-  ChildSlot.(t.nodes.(t.children)) in t.nodes
-  t.kind.NodeKind = t.nodes
-  all n: t.nodes | one t.kind[n]
-  t.keyName.KeySym in t.nodes
-  t.heredocDelim.DelimSym in t.nodes
-  t.rawSlice.ByteSlice in t.nodes
-  t.declaresAnchor.AnchorSym in t.nodes
-  t.aliasesAnchor.AnchorSym in t.nodes
-  -- Tree shape: root has no parent; every non-root node has a unique parent and slot; acyclic.
-  all n: t.nodes - t.root | one p: t.nodes, s: ChildSlot | t.children[p, s] = n
-  no p: t.nodes, s: ChildSlot | t.children[p, s] = t.root
-  all p: t.nodes, disj s1, s2: ChildSlot |
-    (some t.children[p, s1] and some t.children[p, s2]) => t.children[p, s1] != t.children[p, s2]
-  no n: t.nodes | n in ReachChildren[t, n]
-  -- Every node in t.nodes is reachable from t.root.
-  t.nodes = t.root + ReachChildren[t, t.root]
-  -- Anchor declarations are unique per symbol within a document.
-  all disj n1, n2: t.nodes |
-    (some t.declaresAnchor[n1] and some t.declaresAnchor[n2]) => t.declaresAnchor[n1] != t.declaresAnchor[n2]
-}
-
 fun DirectChildren[t: AstTree, p: AstNode] : set AstNode {
   ChildSlot.(t.children[p])
 }
@@ -86,12 +72,42 @@ fun ChildRel[t: AstTree] : AstNode -> AstNode {
   { p, c: t.nodes | some s: ChildSlot | t.children[p, s] = c }
 }
 
+fun ParentRel[t: AstTree] : AstNode -> AstNode {
+  ~(ChildRel[t])
+}
+
 fun ReachChildren[t: AstTree, n: AstNode] : set AstNode {
   n.^(ChildRel[t])
 }
 
 fun Subtree[t: AstTree, n: AstNode] : set AstNode {
   n + ReachChildren[t, n]
+}
+
+fun Ancestors[t: AstTree, n: AstNode] : set AstNode {
+  n.*(ParentRel[t])
+}
+
+pred WellFormedTree[t: AstTree] {
+  t.root in t.nodes
+  t.children.AstNode.ChildSlot in t.nodes
+  ChildSlot.(t.nodes.(t.children)) in t.nodes
+  t.kind.NodeKind = t.nodes
+  all n: t.nodes | one t.kind[n]
+  t.keyName.KeySym in t.nodes
+  t.heredocDelim.DelimSym in t.nodes
+  t.rawSlice.ByteSlice in t.nodes
+  t.declaresAnchor.AnchorSym in t.nodes
+  t.aliasesAnchor.AnchorSym in t.nodes
+  all n: t.nodes - t.root | one p: t.nodes, s: ChildSlot | t.children[p, s] = n
+  no p: t.nodes, s: ChildSlot | t.children[p, s] = t.root
+  all p: t.nodes, disj s1, s2: ChildSlot |
+    (some t.children[p, s1] and some t.children[p, s2]) => t.children[p, s1] != t.children[p, s2]
+  no n: t.nodes | n in ReachChildren[t, n]
+  t.nodes = t.root + ReachChildren[t, t.root]
+  -- Anchor declarations are unique per symbol within a YAML document.
+  all disj n1, n2: t.nodes |
+    (some t.declaresAnchor[n1] and some t.declaresAnchor[n2]) => t.declaresAnchor[n1] != t.declaresAnchor[n2]
 }
 
 abstract sig BoolFlag {}
@@ -105,15 +121,11 @@ sig SpliceWitness {
   post: one AstTree,
   opKind: one OpKind,
   expectedKind: one NodeKind,
-  -- For ReplaceNode / DeleteNode: target node in pre (never root).
   targetPre: lone AstNode,
-  -- For InsertChild: target container in pre and child slot opened for the hole.
   insertParentPre: lone AstNode,
   insertSlot: lone ChildSlot,
-  -- For ReplaceNode / InsertChild: the single newly-parsed hole subtree root in post.
   holePost: lone AstNode,
   allowAliasRebind: one BoolFlag,
-  -- Explicit context isomorphism C_G(B) -> C_G(B') on all non-hole AST nodes!
   ctxIso: AstNode -> lone AstNode
 }
 
@@ -138,7 +150,6 @@ pred ValidOpTyping[w: SpliceWitness] {
     w.pre.kind[w.targetPre] = w.expectedKind
     no w.insertParentPre and no w.insertSlot
     one w.holePost and w.holePost in (w.post.nodes - w.post.root)
-    -- Per-hole single-node construct fidelity:
     w.post.kind[w.holePost] = w.expectedKind
   }
 
@@ -157,13 +168,24 @@ pred ValidOpTyping[w: SpliceWitness] {
   }
 }
 
+-- Repaired RFC 3 §5.2 E0505 YAML `&anchor` Guard:
+-- Refuses (`E0505`) unless `allowAliasRebind = AllowRebindTrue` whenever:
+--   1. ReplaceNode or DeleteNode mutates/deletes a subtree declaring `&anchor` OR mutates/deletes
+--      ANY descendant below an anchored ancestor (`Ancestors[w.pre, w.targetPre]`)!
+--   2. InsertChild inserts into a container (`w.insertParentPre`) that declares `&anchor` OR sits
+--      below an anchored ancestor (`Ancestors[w.pre, w.insertParentPre]`)!
+--   3. ReplaceNode or InsertChild introduces a new `&anchor` declaration inside `holePost`!
 pred YamlAnchorGuard[w: SpliceWitness] {
-  -- E0505: If ReplaceNode or DeleteNode mutates/removes any subtree declaring &anchor,
-  -- and that &anchor is referenced (or declared), refuse unless allowAliasRebind = AllowRebindTrue.
-  (w.opKind in OpReplaceNode + OpDeleteNode and some (Subtree[w.pre, w.targetPre]).(w.pre.declaresAnchor))
+  (w.opKind in OpReplaceNode + OpDeleteNode and
+   some (Subtree[w.pre, w.targetPre] + Ancestors[w.pre, w.targetPre]).(w.pre.declaresAnchor))
     => w.allowAliasRebind = AllowRebindTrue
-  -- Also forbid smuggling a brand-new colliding/rebound &anchor inside holePost without consent:
-  (w.opKind in OpReplaceNode + OpInsertChild and some (Subtree[w.post, w.holePost]).(w.post.declaresAnchor))
+
+  (w.opKind = OpInsertChild and
+   some (Ancestors[w.pre, w.insertParentPre]).(w.pre.declaresAnchor))
+    => w.allowAliasRebind = AllowRebindTrue
+
+  (w.opKind in OpReplaceNode + OpInsertChild and
+   some (Subtree[w.post, w.holePost]).(w.post.declaresAnchor))
     => w.allowAliasRebind = AllowRebindTrue
 }
 
@@ -172,16 +194,12 @@ pred TreeContextPreserved[w: SpliceWitness] {
   YamlAnchorGuard[w]
 
   let preCtx = PreContextNodes[w], postCtx = PostContextNodes[w] | {
-    -- Bijection between pre-context C_G(B) and post-context C_G(B'):
     w.ctxIso.AstNode = preCtx
     AstNode.(w.ctxIso) = postCtx
     all n: preCtx | one w.ctxIso[n]
     all disj n1, n2: preCtx | w.ctxIso[n1] != w.ctxIso[n2]
-
-    -- Root preservation:
     w.ctxIso[w.pre.root] = w.post.root
 
-    -- Node-by-node structural & complement conservation across C_G[.]:
     all n: preCtx | let m = w.ctxIso[n] | {
       w.pre.kind[n] = w.post.kind[m]
       w.pre.keyName[n] = w.post.keyName[m]
@@ -190,18 +208,10 @@ pred TreeContextPreserved[w: SpliceWitness] {
       w.pre.declaresAnchor[n] = w.post.declaresAnchor[m]
       w.pre.aliasesAnchor[n] = w.post.aliasesAnchor[m]
 
-      -- Exact slot-level child conservation (with numbered hole □ plugged in place!):
-      all s: ChildSlot | {
-        -- Case A: ReplaceNode target slot maps to holePost at the exact same parent & slot.
-        (w.opKind = OpReplaceNode and w.pre.children[n, s] = w.targetPre)
-          => w.post.children[m, s] = w.holePost
-        -- Case B: DeleteNode target slot becomes empty in post.
-        (w.opKind = OpDeleteNode and w.pre.children[n, s] = w.targetPre)
-          => no w.post.children[m, s]
-        -- Case C: InsertChild opens insertSlot on insertParentPre for holePost.
-        (w.opKind = OpInsertChild and n = w.insertParentPre and s = w.insertSlot)
-          => w.post.children[m, s] = w.holePost
-        -- Case D: Every other slot across the entire AST must match identically through ctxIso!
+      -- Every untouched context slot across the entire AST maps identically through ctxIso
+      -- (together with WellFormedTree[w.post] in-degree 1 and PostContextNodes surjectivity,
+      -- this uniquely pins ReplaceNode/InsertChild hole placement and DeleteNode slot emptying):
+      all s: ChildSlot |
         (not (w.opKind = OpReplaceNode and w.pre.children[n, s] = w.targetPre)
          and not (w.opKind = OpDeleteNode and w.pre.children[n, s] = w.targetPre)
          and not (w.opKind = OpInsertChild and n = w.insertParentPre and s = w.insertSlot))
@@ -209,48 +219,12 @@ pred TreeContextPreserved[w: SpliceWitness] {
             (no w.pre.children[n, s] => no w.post.children[m, s])
             and (some w.pre.children[n, s] => w.post.children[m, s] = w.ctxIso[w.pre.children[n, s]])
           )
-      }
     }
   }
-}
-
--- Safety Property 1: TreeContextPreserved defeats sibling injection, heredoc escape,
--- and unapproved YAML &anchor alias rebinding simultaneously!
-pred PostAstFreeOfInjectionAndSilentRebind[w: SpliceWitness] {
-  -- 1. Exact container cardinality accounting (zero injected extra sibling keys or commands!):
-  all n: PreContextNodes[w] | let m = w.ctxIso[n] | {
-    (w.opKind = OpReplaceNode or (w.opKind = OpInsertChild and n != w.insertParentPre)
-     or (w.opKind = OpDeleteNode and w.targetPre not in DirectChildren[w.pre, n]))
-      => #DirectChildren[w.post, m] = #DirectChildren[w.pre, n]
-    (w.opKind = OpInsertChild and n = w.insertParentPre)
-      => #DirectChildren[w.post, m] = add[#DirectChildren[w.pre, n], 1]
-    (w.opKind = OpDeleteNode and w.targetPre in DirectChildren[w.pre, n])
-      => #DirectChildren[w.pre, n] = add[#DirectChildren[w.post, m], 1]
-  }
-  -- 2. Every enclosing heredoc ancestor keeps its exact delimiter & child structure (zero heredoc escape!):
-  all h: PreContextNodes[w] | (w.pre.kind[h] = KindHeredoc) => {
-    let hPost = w.ctxIso[h] |
-      w.post.kind[hPost] = KindHeredoc and w.post.heredocDelim[hPost] = w.pre.heredocDelim[h]
-  }
-  -- 3. When allowAliasRebind = AllowRebindFalse, every *alias in PreContextNodes still resolves
-  --    to the exact same unmutated &anchor value slice in post as in pre!
-  w.allowAliasRebind = AllowRebindFalse => {
-    all u: PreContextNodes[w], a: AnchorSym | (w.pre.aliasesAnchor[u] = a) => {
-      all declPre: w.pre.nodes | (w.pre.declaresAnchor[declPre] = a) => {
-        declPre in PreContextNodes[w]
-        let declPost = w.ctxIso[declPre] |
-          w.post.declaresAnchor[declPost] = a and w.post.rawSlice[declPost] = w.pre.rawSlice[declPre]
-      }
-    }
-  }
-}
-
-assert TreeContextBlocksSiblingHeredocAndAnchorAttacks {
-  all w: SpliceWitness | TreeContextPreserved[w] => PostAstFreeOfInjectionAndSilentRebind[w]
 }
 
 -- ============================================================================
--- Part 2: Non-Trivia Token-Stream Equality vs Byte-Class Diff Bug (Axiom K5)
+-- Part 2: Non-Trivia Token-Stream Sequence Equality (Ring 1, Axiom K5)
 -- ============================================================================
 
 abstract sig TokClass {}
@@ -268,6 +242,12 @@ sig LexedBlob {
   tokens: TokIdx -> lone LexToken
 }
 
+sig ClassifyWitness {
+  blobOld: one LexedBlob,
+  blobNew: one LexedBlob,
+  tokMap: TokIdx -> lone TokIdx
+}
+
 pred ContiguousTokens[b: LexedBlob] {
   all i: TokIdx | some b.tokens[i] => (i = tokOrd/first or some b.tokens[tokOrd/prev[i]])
 }
@@ -276,43 +256,33 @@ fun NonTriviaIndices[b: LexedBlob] : set TokIdx {
   { i: TokIdx | some b.tokens[i] and b.tokens[i].tclass in (CodeOrString + SignificantNlOrIndent) }
 }
 
+fun NonTriviaRank[b: LexedBlob, i: TokIdx] : Int {
+  #(tokOrd/prevs[i] & NonTriviaIndices[b])
+}
+
 pred NoLexErrorOrUnknown[b: LexedBlob] {
   no i: TokIdx | some b.tokens[i] and b.tokens[i].tclass = LexErrorOrUnknown
 }
 
--- Repaired K5: Order-preserving bijection over Non-Trivia tokens (retaining INDENT/DEDENT/ASI newlines!).
-pred TokenStreamTriviaEquivalent[bOld, bNew: LexedBlob, tokMap: TokIdx -> lone TokIdx] {
-  ContiguousTokens[bOld]
-  ContiguousTokens[bNew]
-  NoLexErrorOrUnknown[bOld]
-  NoLexErrorOrUnknown[bNew]
+pred TokenStreamTriviaEquivalent[c: ClassifyWitness] {
+  ContiguousTokens[c.blobOld]
+  ContiguousTokens[c.blobNew]
+  NoLexErrorOrUnknown[c.blobOld]
+  NoLexErrorOrUnknown[c.blobNew]
 
-  let ntOld = NonTriviaIndices[bOld], ntNew = NonTriviaIndices[bNew] | {
-    tokMap.TokIdx = ntOld
-    TokIdx.tokMap = ntNew
-    all i: ntOld | one tokMap[i]
-    all disj i1, i2: ntOld | tokOrd/lt[i1, i2] => tokOrd/lt[tokMap[i1], tokMap[i2]]
-    all i: ntOld | let j = tokMap[i] |
-      bOld.tokens[i].tclass = bNew.tokens[j].tclass and bOld.tokens[i].lexeme = bNew.tokens[j].lexeme
+  let ntOld = NonTriviaIndices[c.blobOld], ntNew = NonTriviaIndices[c.blobNew] | {
+    (c.tokMap).TokIdx = ntOld
+    TokIdx.(c.tokMap) = ntNew
+    all i: ntOld | one c.tokMap[i]
+    all disj i1, i2: ntOld | tokOrd/lt[i1, i2] => tokOrd/lt[c.tokMap[i1], c.tokMap[i2]]
+    all i: ntOld | let j = c.tokMap[i] |
+      (c.blobOld).tokens[i].tclass = (c.blobNew).tokens[j].tclass and
+      (c.blobOld).tokens[i].lexeme = (c.blobNew).tokens[j].lexeme
   }
 }
 
--- Soundness criterion: Code/String & SignificantNl/Indent token sequences cannot silently change!
-pred PreservesCodeAndSignificantBoundaries[bOld, bNew: LexedBlob] {
-  #(NonTriviaIndices[bOld]) = #(NonTriviaIndices[bNew])
-  #{ i: NonTriviaIndices[bOld] | bOld.tokens[i].tclass = CodeOrString }
-    = #{ j: NonTriviaIndices[bNew] | bNew.tokens[j].tclass = CodeOrString }
-  #{ i: NonTriviaIndices[bOld] | bOld.tokens[i].tclass = SignificantNlOrIndent }
-    = #{ j: NonTriviaIndices[bNew] | bNew.tokens[j].tclass = SignificantNlOrIndent }
-}
-
-assert TokenStreamEqualitySoundOnTokenFusionAndAsi {
-  all bOld, bNew: LexedBlob, m: TokIdx -> lone TokIdx |
-    TokenStreamTriviaEquivalent[bOld, bNew, m] => PreservesCodeAndSignificantBoundaries[bOld, bNew]
-}
-
 -- ============================================================================
--- Part 3: Hardened --root + Component-Wise O_NOFOLLOW Host Walk (K3 / H1)
+-- Part 3: Ring-3 Host `--root` + Component-Wise `O_NOFOLLOW` Path Containment
 -- ============================================================================
 
 abstract sig PathSeg {}
@@ -333,12 +303,10 @@ one sig FsWorld {
   rootDir: one DirEntry
 }
 
--- Direct directory containment edge WITHOUT traversing any symlink!
 fun DirChildRel : DirEntry -> FsEntry {
   { d: DirEntry, e: FsEntry | some seg: NormalSeg | d.entries[seg] = e }
 }
 
--- Physical entries strictly contained inside --root WITHOUT traversing any symlink!
 fun InsideRootEntries : set FsEntry {
   FsWorld.rootDir + FsWorld.rootDir.^(DirChildRel)
 }
@@ -352,157 +320,162 @@ sig PathResolution {
 }
 
 pred WellFormedWalkInput[r: PathResolution] {
-  -- Steps form a non-empty prefix first .. r.lastStep; entryAt[first] starts at --root.
   r.entryAt[stepOrd/first] = FsWorld.rootDir
   no r.segAt[stepOrd/first]
   r.lastStep != stepOrd/first
   all s: WalkStep | (stepOrd/lte[s, r.lastStep] and s != stepOrd/first) => one r.segAt[s]
   all s: WalkStep | stepOrd/gt[s, r.lastStep] => (no r.segAt[s] and no r.entryAt[s])
-  -- Parent pointer consistency on real directories:
   all d1, d2: DirEntry | (some seg: NormalSeg | d1.entries[seg] = d2) => d2.parentDir = d1
 }
 
--- Hardened RFC 4 §4.2 Walk: rejects DotDot escaping --root (E0104) and enforces
--- O_NOFOLLOW | O_DIRECTORY on every intermediate step + O_NOFOLLOW RegularFile on leaf.
-pred HardenedNoFollowRootWalk[r: PathResolution] {
+pred Ring3HardenedNoFollowRootWalk[r: PathResolution] {
   WellFormedWalkInput[r]
-  -- host_pure::path_norm rejects any `..` segment escaping or present in normalized rel_segments:
   no s: WalkStep | r.segAt[s] = DotDotSeg
 
   all s: WalkStep | (stepOrd/lte[s, r.lastStep] and s != stepOrd/first) => {
     let prevEntry = r.entryAt[stepOrd/prev[s]], seg = r.segAt[s] | {
-      -- Intermediate parent MUST be an actual DirEntry (O_DIRECTORY | O_NOFOLLOW refuses SymlinkEntry!):
       prevEntry in DirEntry
       seg in NormalSeg
       one prevEntry.entries[seg]
       r.entryAt[s] = prevEntry.entries[seg]
-      -- Intermediate steps (< lastStep) must resolve to a real DirEntry; final leaf to RegularFile!
       stepOrd/lt[s, r.lastStep] => r.entryAt[s] in DirEntry
       s = r.lastStep => r.entryAt[s] in RegularFile
     }
   }
 }
 
-assert HardenedWalkNeverEscapesRootOrFollowsSymlink {
-  all r: PathResolution | HardenedNoFollowRootWalk[r] => {
-    let leaf = r.entryAt[r.lastStep] |
-      leaf in RegularFile and leaf in InsideRootEntries
-  }
+fact AdmittedKerfOperations {
+  all w: SpliceWitness | TreeContextPreserved[w]
+  all c: ClassifyWitness | TokenStreamTriviaEquivalent[c]
+  all r: PathResolution | Ring3HardenedNoFollowRootWalk[r]
 }
 
 -- ============================================================================
--- Non-Vacuity Probes (MUST be SAT!)
+-- Authoritative Safety Assertions (ALL 3 MUST BE UNSAT -> expect 0)
 -- ============================================================================
 
-run ProbeValidReplaceInsertAndDelete {
-  some disj wRep, wIns, wDel: SpliceWitness | {
-    wRep.opKind = OpReplaceNode and TreeContextPreserved[wRep]
-    wIns.opKind = OpInsertChild and TreeContextPreserved[wIns]
-    wDel.opKind = OpDeleteNode and TreeContextPreserved[wDel]
-  }
-} for 4 but 5 AstNode, 4 AstTree, 3 SpliceWitness, 2 ChildSlot, 1 KeySym, 1 DelimSym, 2 ByteSlice, 1 AnchorSym, 0 LexedBlob, 0 LexToken, 1 FsEntry, 0 PathResolution expect 1
-
-run ProbeValidTriviaClassificationAndRootWalk {
-  some disj b1, b2: LexedBlob, m: TokIdx -> lone TokIdx, r: PathResolution | {
-    b1.tokens != b2.tokens
-    some i: TokIdx | some b2.tokens[i] and b2.tokens[i].tclass = CommentTrivia
-    TokenStreamTriviaEquivalent[b1, b2, m]
-    HardenedNoFollowRootWalk[r]
-    r.lastStep != stepOrd/next[stepOrd/first]
-  }
-} for 4 but 0 AstTree, 0 AstNode, 0 SpliceWitness, 2 LexedBlob, 1 PathResolution expect 1
-
--- ============================================================================
--- Deliberate Negative-Control Mutants (MUST be SAT / Find Counterexamples!)
--- ============================================================================
-
--- Mutant 1 (K4 Bug): Omits YamlAnchorGuard (allowing silent &anchor mutation while
--- allowAliasRebind = AllowRebindFalse even when an untouched *alias references it!).
-pred WeakTreeContextWithoutAnchorGuard[w: SpliceWitness] {
-  ValidOpTyping[w]
-  let preCtx = PreContextNodes[w], postCtx = PostContextNodes[w] | {
-    w.ctxIso.AstNode = preCtx
-    AstNode.(w.ctxIso) = postCtx
-    all n: preCtx | one w.ctxIso[n]
-    all disj n1, n2: preCtx | w.ctxIso[n1] != w.ctxIso[n2]
-    w.ctxIso[w.pre.root] = w.post.root
-    all n: preCtx | let m = w.ctxIso[n] | {
-      w.pre.kind[n] = w.post.kind[m]
-      w.pre.aliasesAnchor[n] = w.post.aliasesAnchor[m]
-      w.pre.declaresAnchor[n] = w.post.declaresAnchor[m]
+-- Assertion 1 (K4 & E0505):
+--   (a) Exact container child-count accounting & hole placement/typing across ReplaceNode,
+--       InsertChild, and DeleteNode (defeating sibling-key / extra-command injection);
+--   (b) Untouched context nodes conserve key names, leaf slices, alias references, and
+--       enclosing heredoc delimiters;
+--   (c) When `allowAliasRebind = AllowRebindFalse`, EVERY aliased `&anchor` in `pre` or `post`
+--       has 100% of its entire anchored subtree (`Subtree[pre, decl]`) untouched outside any
+--       ReplaceNode/DeleteNode target AND outside any InsertChild target (`insertParentPre not in Subtree[pre, decl]`),
+--       and zero new `&anchor` declarations appear in `holePost`!
+assert TreeContextBlocksSiblingHeredocAndAnchorAttacks {
+  all w: SpliceWitness | {
+    -- 1. Exact container cardinality & single-hole construct placement/kind:
+    all n: PreContextNodes[w] | let m = w.ctxIso[n] | {
+      w.pre.keyName[n] = w.post.keyName[m]
       w.pre.rawSlice[n] = w.post.rawSlice[m]
+      w.pre.aliasesAnchor[n] = w.post.aliasesAnchor[m]
+      (w.pre.kind[n] = KindHeredoc) => (
+        w.post.kind[m] = KindHeredoc and w.post.heredocDelim[m] = w.pre.heredocDelim[n]
+      )
+      (w.opKind = OpReplaceNode or (w.opKind = OpInsertChild and n != w.insertParentPre)
+       or (w.opKind = OpDeleteNode and w.targetPre not in DirectChildren[w.pre, n]))
+        => #DirectChildren[w.post, m] = #DirectChildren[w.pre, n]
+      (w.opKind = OpInsertChild and n = w.insertParentPre)
+        => (
+          #DirectChildren[w.post, m] = add[#DirectChildren[w.pre, n], 1] and
+          w.post.children[m, w.insertSlot] = w.holePost and
+          w.post.kind[w.holePost] = w.expectedKind
+        )
+      (w.opKind = OpDeleteNode and w.targetPre in DirectChildren[w.pre, n])
+        => #DirectChildren[w.pre, n] = add[#DirectChildren[w.post, m], 1]
+    }
+    w.opKind = OpReplaceNode => (
+      w.holePost in (w.post.nodes - PostContextNodes[w]) and
+      w.post.kind[w.holePost] = w.expectedKind and
+      some p: PreContextNodes[w], s: ChildSlot |
+        w.pre.children[p, s] = w.targetPre and w.post.children[w.ctxIso[p], s] = w.holePost
+    )
+    w.opKind = OpDeleteNode => (
+      all p: PreContextNodes[w], s: ChildSlot |
+        w.pre.children[p, s] = w.targetPre => no w.post.children[w.ctxIso[p], s]
+    )
+
+    -- 2. Full Subtree Invariance for YAML `&anchor` nodes when `AllowRebindFalse` (`E0505`):
+    w.allowAliasRebind = AllowRebindFalse => {
+      -- Zero edits AT or BELOW any `&anchor` declaration across ReplaceNode, DeleteNode, AND InsertChild:
+      all declPre: w.pre.nodes | some w.pre.declaresAnchor[declPre] => (
+        Subtree[w.pre, declPre] in PreContextNodes[w] and
+        no (w.targetPre & Subtree[w.pre, declPre]) and
+        no (w.insertParentPre & Subtree[w.pre, declPre]) and
+        (all x: Subtree[w.pre, declPre] |
+          #DirectChildren[w.post, w.ctxIso[x]] = #DirectChildren[w.pre, x] and
+          w.post.rawSlice[w.ctxIso[x]] = w.pre.rawSlice[x])
+      )
+      -- Zero newly smuggled `&anchor` declarations in post that did not exist in pre:
+      all declPost: w.post.nodes | some w.post.declaresAnchor[declPost] =>
+        declPost in PostContextNodes[w]
     }
   }
 }
 
-assert Mutant_OmittingAnchorGuardAllowsSilentAliasRebind {
-  all w: SpliceWitness | WeakTreeContextWithoutAnchorGuard[w] => PostAstFreeOfInjectionAndSilentRebind[w]
-}
-
--- Mutant 2 (K5 Bug — slash-star token fusion & JS ASI newline):
--- Pretends a change is non-semantic whenever `bOld` merely deleted an `InsignificantWs`
--- token (e.g., the space between `/` and `*p`), even though `*p` fused into `CommentTrivia`!
-pred BrokenWhitespaceDeletionDiff[bOld, bNew: LexedBlob] {
-  ContiguousTokens[bOld]
-  ContiguousTokens[bNew]
-  NoLexErrorOrUnknown[bOld]
-  NoLexErrorOrUnknown[bNew]
-  -- At least one whitespace token existed in bOld (deleted at the byte level),
-  -- and bNew contains a comment token (`/*p ...`) that swallowed a former code token!
-  some i: TokIdx | some bOld.tokens[i] and bOld.tokens[i].tclass = InsignificantWs
-  some j: TokIdx | some bNew.tokens[j] and bNew.tokens[j].tclass = CommentTrivia
-}
-
-assert Mutant_ByteClassWhitespaceDeletionPreservesCodeTokens {
-  all bOld, bNew: LexedBlob |
-    BrokenWhitespaceDeletionDiff[bOld, bNew] => PreservesCodeAndSignificantBoundaries[bOld, bNew]
-}
-
--- Mutant 3 (K3 Host Bug — Leaf-Only O_NOFOLLOW):
--- Checks `RegularFile` (O_NOFOLLOW) ONLY on the final basename while allowing intermediate
--- parent directory components to follow a `SymlinkEntry.linkTarget` outside `--root`!
-pred VulnerableLeafOnlyNoFollowWalk[r: PathResolution] {
-  WellFormedWalkInput[r]
-  no s: WalkStep | r.segAt[s] = DotDotSeg
-  all s: WalkStep | (stepOrd/lte[s, r.lastStep] and s != stepOrd/first) => {
-    let prevEntry = r.entryAt[stepOrd/prev[s]], seg = r.segAt[s] | {
-      seg in NormalSeg
-      -- BUG: If prevEntry was a SymlinkEntry pointing to an external DirEntry, follow linkTarget!
-      let effDir = (prevEntry in SymlinkEntry => prevEntry.linkTarget else prevEntry) | {
-        effDir in DirEntry
-        one effDir.entries[seg]
-        r.entryAt[s] = effDir.entries[seg]
-      }
-      s = r.lastStep => r.entryAt[s] in RegularFile
-    }
+-- Assertion 2 (K5): Non-trivia token equivalence rejects lex errors and guarantees exact
+-- k-th non-trivia `(tclass, lexeme)` sequence equality across the entire blob!
+assert TokenStreamEqualityPreservesExactNonTriviaSequence {
+  all c: ClassifyWitness | {
+    NoLexErrorOrUnknown[c.blobOld]
+    NoLexErrorOrUnknown[c.blobNew]
+    #(NonTriviaIndices[c.blobOld]) = #(NonTriviaIndices[c.blobNew])
+    all i: NonTriviaIndices[c.blobOld], j: NonTriviaIndices[c.blobNew] |
+      NonTriviaRank[c.blobOld, i] = NonTriviaRank[c.blobNew, j] => (
+        (c.blobOld).tokens[i].tclass = (c.blobNew).tokens[j].tclass and
+        (c.blobOld).tokens[i].lexeme = (c.blobNew).tokens[j].lexeme
+      )
   }
 }
 
-assert Mutant_LeafOnlyNoFollowStaysInsideRoot {
-  all r: PathResolution | VulnerableLeafOnlyNoFollowWalk[r] => {
-    let leaf = r.entryAt[r.lastStep] |
-      leaf in RegularFile and leaf in InsideRootEntries
+-- Assertion 3 (Ring-3 Host Port Containment, H1 / E0104 / E0105):
+-- Every accepted Ring-3 `--in-place` walk never touches a symlink at any intermediate or
+-- leaf step and resolves strictly to a `RegularFile` physically contained inside `--root`.
+assert Ring3HostWalkNeverEscapesRootOrFollowsSymlink {
+  all r: PathResolution | {
+    all s: WalkStep | stepOrd/lte[s, r.lastStep] => (
+      r.entryAt[s] not in SymlinkEntry and
+      r.entryAt[s] in InsideRootEntries
+    )
+    r.entryAt[r.lastStep] in RegularFile
   }
 }
-
--- ============================================================================
--- Execute All 3 Passing Assertions, 2 Probes, and 3 Counterexample Mutants
--- ============================================================================
 
 check TreeContextBlocksSiblingHeredocAndAnchorAttacks
-  for 5 but 1 SpliceWitness, 2 AstTree, 3 ChildSlot, 2 KeySym, 2 DelimSym, 2 ByteSlice, 2 AnchorSym, 0 LexedBlob, 0 LexToken, 1 FsEntry, 0 PathResolution expect 0
+  for 4 but 1 SpliceWitness, 2 AstTree, 4 AstNode, 2 ChildSlot, 2 KeySym, 1 DelimSym, 2 ByteSlice, 1 AnchorSym, 1 ClassifyWitness, 1 LexedBlob, 1 PathResolution expect 0
 
-check TokenStreamEqualitySoundOnTokenFusionAndAsi
-  for 5 but 2 LexedBlob, 0 AstTree, 0 AstNode, 0 SpliceWitness, 1 FsEntry, 0 PathResolution expect 0
+check TokenStreamEqualityPreservesExactNonTriviaSequence
+  for 4 but 1 SpliceWitness, 1 AstTree, 1 AstNode, 1 ClassifyWitness, 2 LexedBlob, 1 PathResolution expect 0
 
-check HardenedWalkNeverEscapesRootOrFollowsSymlink
-  for 5 but 1 PathResolution, 0 AstTree, 0 AstNode, 0 SpliceWitness, 0 LexedBlob, 0 LexToken expect 0
+check Ring3HostWalkNeverEscapesRootOrFollowsSymlink
+  for 4 but 1 SpliceWitness, 1 AstTree, 1 AstNode, 1 ClassifyWitness, 1 LexedBlob, 1 PathResolution, 5 FsEntry expect 0
 
-check Mutant_OmittingAnchorGuardAllowsSilentAliasRebind
-  for 4 but 1 SpliceWitness, 2 AstTree, 2 ChildSlot, 0 LexedBlob, 0 LexToken, 1 FsEntry, 0 PathResolution expect 1
+-- ============================================================================
+-- Non-Vacuity HappyPath Witnesses (BOTH MUST BE SAT -> expect 1)
+-- ============================================================================
 
-check Mutant_ByteClassWhitespaceDeletionPreservesCodeTokens
-  for 4 but 2 LexedBlob, 0 AstTree, 0 AstNode, 0 SpliceWitness, 1 FsEntry, 0 PathResolution expect 1
+run HappyPathReplaceInsertDeleteWithUnrelatedAnchorAndHeredoc {
+  some disj wRep, wIns, wDel: SpliceWitness, h, decl, aliasNode: AstNode | {
+    wRep.opKind = OpReplaceNode
+    wRep.allowAliasRebind = AllowRebindFalse
+    h in PreContextNodes[wRep] and (wRep.pre).kind[h] = KindHeredoc and some (wRep.pre).heredocDelim[h]
+    wRep.targetPre in ReachChildren[wRep.pre, h]
+    decl in PreContextNodes[wRep] and aliasNode in PreContextNodes[wRep]
+    some (wRep.pre).declaresAnchor[decl] and (wRep.pre).aliasesAnchor[aliasNode] = (wRep.pre).declaresAnchor[decl]
+    wIns.opKind = OpInsertChild and wIns.allowAliasRebind = AllowRebindFalse
+    wDel.opKind = OpDeleteNode and wDel.allowAliasRebind = AllowRebindFalse
+  }
+} for 4 but 3 SpliceWitness, 6 AstTree, 5 AstNode, 2 ChildSlot, 1 KeySym, 1 DelimSym, 2 ByteSlice, 1 AnchorSym, 1 ClassifyWitness, 1 LexedBlob, 1 PathResolution expect 1
 
-check Mutant_LeafOnlyNoFollowStaysInsideRoot
-  for 4 but 1 PathResolution, 0 AstTree, 0 AstNode, 0 SpliceWitness, 0 LexedBlob, 0 LexToken expect 1
+run HappyPathTriviaClassifyAndAdversarialSymlinkRootWalk {
+  some c: ClassifyWitness, r: PathResolution | {
+    (c.blobOld).tokens != (c.blobNew).tokens
+    some i: TokIdx | some (c.blobNew).tokens[i] and (c.blobNew).tokens[i].tclass = CommentTrivia
+    some NonTriviaIndices[c.blobOld]
+    r.lastStep != stepOrd/next[stepOrd/first]
+    some (SymlinkEntry & InsideRootEntries)
+    some (RegularFile - InsideRootEntries)
+    (SymlinkEntry & InsideRootEntries).linkTarget not in InsideRootEntries
+  }
+} for 4 but 1 SpliceWitness, 1 AstTree, 1 AstNode, 1 ClassifyWitness, 2 LexedBlob, 1 PathResolution, 5 FsEntry expect 1

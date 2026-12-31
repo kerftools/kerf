@@ -105,7 +105,7 @@ This table is the **single canonical diagnostic registry** across all RFCs (`eve
 | `E0502` | `SpliceBatchRefused` | Ring-0 `kerf_kernel` `prepare`/`render` refusal (`OutOfBounds`, `InvalidUtf8Boundary`, `Overlap`, `TooManySplices > 4096`, `PayloadTooLarge`, `CandidateTooLarge > 16 MiB`). |
 | `E0503` | `PostSpliceSyntaxError` | Candidate $B'$ failed `--grammar G` re-parse with syntax errors (`K4`). |
 | `E0504` | `TreeContextViolation` | Target span/kind failed AST node alignment or candidate $B'$ violated hole-plugged Tree-Context equality $C_G(B) == C_G(B')$ (`K4`). |
-| `E0505` | `AnchorMutationForbidden` | `--grammar yaml` edit mutates or deletes a node carrying `&anchor` without `--allow-alias-rebind` (`K4`). |
+| `E0505` | `AnchorMutationForbidden` | `--grammar yaml` `ReplaceNode`, `DeleteNode`, or `InsertChild` mutates, deletes, or inserts at or below an `&anchor` ancestor (`target.*parent` / `insert_parent.*parent`) or introduces an `&anchor` without `--allow-alias-rebind` (`K4`). |
 | `E0506` | `MalformedSpliceRequest` | Invalid `kerf.splice.req.v1` JSONL, conflicting `sha256` for one `path`, or raw `replace_bytes` passed under `--grammar G`. |
 | `E0507` | `MergeOverlayError` | `--merge` used without `--grammar toml\|yaml\|json` or overlay has scalar-vs-container path collision. |
 | `E0601` | `InvalidCliArguments` | Mutually exclusive flags or unknown `kerf schema <fmt>` identifier. |
