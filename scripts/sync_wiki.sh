@@ -10,7 +10,13 @@ trap 'rm -rf "$TMP_DIR"' EXIT
 
 git clone "$WIKI_URL" "$TMP_DIR/wiki"
 
-cp "$REPO_ROOT/docs/model/README.md"                  "$TMP_DIR/wiki/Home.md"
+sed \
+    -e 's|(the-model\.md)|(The-Model)|g' \
+    -e 's|(verification-boundaries\.md)|(Verification-Boundaries)|g' \
+    -e 's|(completeness-basis\.md)|(Completeness-Basis)|g' \
+    -e 's|(architecture\.md)|(Architecture)|g' \
+    -e 's|(\.\./rfcs/README\.md)|(https://github.com/kerftools/kerf/blob/main/docs/rfcs/README.md)|g' \
+    "$REPO_ROOT/docs/model/README.md" > "$TMP_DIR/wiki/Home.md"
 cp "$REPO_ROOT/docs/model/the-model.md"               "$TMP_DIR/wiki/The-Model.md"
 cp "$REPO_ROOT/docs/model/verification-boundaries.md" "$TMP_DIR/wiki/Verification-Boundaries.md"
 cp "$REPO_ROOT/docs/model/completeness-basis.md"      "$TMP_DIR/wiki/Completeness-Basis.md"
