@@ -1,43 +1,35 @@
 # Kerf Completeness Basis B_kerf — Declarative Typed-Morphism Tool Manifest
 # (RFC 1: 2026-12-31-model-and-completeness-basis.md).
 #
-# Embedded via include_str! in tests/basis.rs (effects = [], #![forbid(unsafe_code)]).
+# Consumed via include_str! in tests/basis.rs (effects = [], #![forbid(unsafe_code)]).
 #
 # Stage counting rule (k <= 3):
 #   - Every invoked domain tool process (including reshaping glue such as jq or duckdb)
 #     counts as 1 stage.
 #   - Zero-fork shell argument handoff (__collet_edit_loc, xargs -r, /dev/fd/*) counts as 0.
 #
-# Closure flags on [[operator]] edges:
-#   - scrapes_structured_prose = true : violates C1 (Zero-Scraping); rejected by BFS filter.
-#   - requires_retype          = true : violates C2 (Zero-Retyping); rejected by BFS filter.
-#   - violates_c4              = true : violates C4 (Read Purity / Coherence); rejected by BFS.
+# Honest physical / LangSec failure flags on [[operator]] edges:
+#   - destroys_comments         = true : violates K3 (parse-mutate-serialize clobbers untouched
+#                                        comments, blank lines, numeric bases, or quote styles).
+#   - drops_root_spans          = true : violates K1/K6 (projects values or human views without
+#                                        root [lo, hi) byte spans, sha256 digest, or streaming JSONL).
+#   - unsafe_regex_l3           = true : violates K4/K5 & Collet C1 (scrapes structured syntax via
+#                                        regexes or substitutes raw text without C_G[.] tree context).
+#   - requires_compiled_grammar = true : requires external C/C++ tree-sitter shared objects rather
+#                                        than a self-contained static musl binary + declarative .kerf.
+#   - requires_retype           = true : violates Collet C2 (emits prose locations requiring manual
+#                                        retyping instead of 7-field collet.loc.v1).
 #
-# Milestone status progression:
-#   shipped    — vetted workstation Borrowed Giants active at baseline (0/24 kerf tasks solved alone)
-#   planned_m3 — Ring 1 built-in O(n) read codecs: md, sh, toml, yaml (--json), diff (--classify)
-#   planned_m4 — .kerf micro-grammar compiler, --in span composition, schema, PutGet splice (--merge/--diff)
-#   planned_m5 — Descriptor-contained atomic --in-place splice port & Tally/Collet end-to-end integration
+# Milestone status progression (aligned with 1.0-M1 .. 1.0-M5):
+#   shipped    — vetted workstation Borrowed Giants + real competing CLI tools at baseline
+#   planned_m3 — Core Spike: kerf toml, kerf yaml --json, kerf splice (K3 + Tree-Context K4),
+#                token-stream kerf diff [--classify] (K5), and kerf schema (built-ins)
+#   planned_m4 — Differential-Tested Complex Formats & Linear Search: kerf md, kerf sh,
+#                full YAML 1.2 kerf yaml, kerf scan (regex-automata DFA + --in), kerf schema -g
 
 # =============================================================================
-# Owned Tier 1 Subcommands of `kerf` (|Subcommands| == 8, 100% Irredundant)
+# Owned Subcommands of `kerf` (|Subcommands| == 8, Iron Law 1 Irredundant)
 # =============================================================================
-
-[[tool]]
-id = "kerf_md"
-tier = "tier1"
-position = "m_plane"
-status = "planned_m3"
-plane = "M"
-summary = "Total O(n) CommonMark + GFM + frontmatter span-indexed parser (kerf md)"
-
-[[tool]]
-id = "kerf_sh"
-tier = "tier1"
-position = "m_plane"
-status = "planned_m3"
-plane = "M"
-summary = "Total O(n) POSIX/Bash recursive command, substitution, heredoc & dynamic_head parser (kerf sh)"
 
 [[tool]]
 id = "kerf_toml"
@@ -45,7 +37,7 @@ tier = "tier1"
 position = "m_plane"
 status = "planned_m3"
 plane = "M"
-summary = "Total O(n) TOML 1.0 key-path, scalar/container & comment span-indexed parser (kerf toml)"
+summary = "Total O(n) TOML 1.0 key-path, scalar/container & comment span-indexed projector (kerf toml)"
 
 [[tool]]
 id = "kerf_yaml"
@@ -53,7 +45,7 @@ tier = "tier1"
 position = "m_plane"
 status = "planned_m3"
 plane = "M"
-summary = "Total O(n) alias-safe YAML 1.2 & strict RFC 8259 JSON span-indexed parser (kerf yaml [--json])"
+summary = "Total O(n) strict RFC 8259 JSON (--json, M3) & alias-safe YAML 1.2 (M4) projector (kerf yaml)"
 
 [[tool]]
 id = "kerf_diff"
@@ -61,7 +53,39 @@ tier = "tier1"
 position = "m_plane"
 status = "planned_m3"
 plane = "M"
-summary = "Unified diff stream parser & full-blob lexical token-intersection classifier (kerf diff [--classify])"
+summary = "Unified diff projector & linear-time full-blob non-trivia token-stream classifier (kerf diff)"
+
+[[tool]]
+id = "kerf_splice"
+tier = "tier1"
+position = "m_plane"
+status = "planned_m3"
+plane = "M"
+summary = "Digest-pinned parallel byte-splice applier with optional Tree-Context C_G[.] validation (kerf splice)"
+
+[[tool]]
+id = "kerf_schema"
+tier = "tier1"
+position = "m_plane"
+status = "planned_m3"
+plane = "M"
+summary = "Deterministic draft-2020-12 JSON Schema deriver for built-in codecs and .kerf tables (kerf schema)"
+
+[[tool]]
+id = "kerf_md"
+tier = "tier1"
+position = "m_plane"
+status = "planned_m4"
+plane = "M"
+summary = "Total O(n) CommonMark + GFM + frontmatter span-indexed projector with SpanRuns (kerf md)"
+
+[[tool]]
+id = "kerf_sh"
+tier = "tier1"
+position = "m_plane"
+status = "planned_m4"
+plane = "M"
+summary = "Total O(n) POSIX/Bash recursive command projector with argv_spans & dynamic_head (kerf sh)"
 
 [[tool]]
 id = "kerf_scan"
@@ -69,26 +93,10 @@ tier = "tier1"
 position = "m_plane"
 status = "planned_m4"
 plane = "M"
-summary = "Static O(|G|*|B|) bounded-stack .kerf micro-grammar scanner & --in sub-slice lens (kerf scan)"
-
-[[tool]]
-id = "kerf_splice"
-tier = "tier1"
-position = "m_plane"
-status = "planned_m4"
-plane = "M"
-summary = "Digest-pinned, comment-preserving, PutGet & sibling-checked parallel byte splicer (kerf splice)"
-
-[[tool]]
-id = "kerf_schema"
-tier = "tier1"
-position = "m_plane"
-status = "planned_m4"
-plane = "M"
-summary = "Pure draft-2020-12 JSON Schema deriver for built-in codecs and .kerf grammars (kerf schema)"
+summary = "Linear-time non-backtracking regex-automata + stack-bounded (<= 64) pattern scanner (kerf scan)"
 
 # =============================================================================
-# Vetted Borrowed Workstation Giants (kept permanently outside kerf)
+# Vetted Borrowed Composition Giants (kept permanently outside kerf)
 # =============================================================================
 
 [[tool]]
@@ -97,7 +105,7 @@ tier = "borrowed"
 position = "below"
 status = "shipped"
 plane = "M"
-summary = "Streaming JSONL filter and splice-request transformer (replaces any custom query DSL in kerf)"
+summary = "Streaming JSONL predicate filter and typed SpliceReqStream transformer"
 
 [[tool]]
 id = "duckdb"
@@ -131,518 +139,738 @@ status = "shipped"
 plane = "M"
 summary = "Model-free epistemic ledger consuming citation spans and trivia-diff verdicts"
 
+# =============================================================================
+# Real Competing CLI Tools (Modeled Honestly on Shared Carriers!)
+# =============================================================================
+
+[[tool]]
+id = "taplo"
+tier = "competitor"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "TOML formatter and value query CLI (drops root [lo, hi)/sha256 spans; rewrites formatting)"
+
+[[tool]]
+id = "yq"
+tier = "competitor"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "YAML/TOML/JSON parse-mutate-serialize processor (drops root spans; clobbers comments/formatting)"
+
+[[tool]]
+id = "shfmt"
+tier = "competitor"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Shell parser/formatter (shfmt -tojson drops streaming spans/sha256; printing rewrites untouched lines)"
+
+[[tool]]
+id = "ast_grep"
+tier = "competitor"
+position = "below"
+status = "shipped"
+plane = "M"
+summary = "Tree-sitter structural search/rewrite CLI (requires compiled C/C++ grammars; no digest-pinned batches)"
+
+[[tool]]
+id = "difftastic"
+tier = "competitor"
+position = "below"
+status = "shipped"
+plane = "HM"
+summary = "Tree-sitter structural diff display tool (requires compiled grammars; no fail-closed JSONL token equality)"
+
 [[tool]]
 id = "rg"
-tier = "borrowed"
+tier = "competitor"
 position = "below"
 status = "shipped"
 plane = "M"
-summary = "Line-oriented regex searcher (cannot isolate AST prose vs fences or prove PutGet)"
+summary = "Fast non-backtracking regex line searcher (scrapes across Markdown fences/comments without AST context)"
 
 [[tool]]
-id = "yq_rewrite"
-tier = "borrowed"
+id = "sd"
+tier = "competitor"
 position = "below"
 status = "shipped"
 plane = "M"
-summary = "Conventional parse-mutate-serialize YAML/TOML rewriter (destroys comments/formatting)"
+summary = "Regex search-and-replace CLI (no SHA-256 capture pin, no AST prose isolation, vulnerable to injection)"
 
 # =============================================================================
-# Disqualified Legacy / Naive Edges (Excluded by C1/C2/C4 Closure Filters)
+# Honest Competitor Edges (Connect Shared Task Carriers; Fail Specific Laws)
 # =============================================================================
 
 [[operator]]
-id = "rg.scrape_prose_citations_naive"
+id = "taplo.query_toml_values"
+tool = "taplo"
+input = "TomlDoc"
+output = "SpannedJsonl<TomlNode>"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "taplo.rewrite_toml_overlay"
+tool = "taplo"
+input = "TomlOverlayPair"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = true
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "yq.extract_yaml_values"
+tool = "yq"
+input = "YamlDoc"
+output = "SpannedJsonl<YamlNode>"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "yq.mutate_toml_inplace"
+tool = "yq"
+input = "TomlDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = true
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "yq.mutate_yaml_inplace"
+tool = "yq"
+input = "YamlDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = true
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "yq.mutate_json_inplace"
+tool = "yq"
+input = "JsonDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = true
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "shfmt.tojson_ast"
+tool = "shfmt"
+input = "ShellDoc"
+output = "SpannedJsonl<ShNode>"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "shfmt.rewrite_shell"
+tool = "shfmt"
+input = "ShellDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = true
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "ast_grep.scan_shell_locs"
+tool = "ast_grep"
+input = "ShellDoc"
+output = "ColletLocStream"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = true
+requires_retype = true
+
+[[operator]]
+id = "ast_grep.rewrite_shell"
+tool = "ast_grep"
+input = "ShellDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = true
+requires_retype = false
+
+[[operator]]
+id = "ast_grep.rewrite_yaml"
+tool = "ast_grep"
+input = "YamlDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = true
+requires_retype = false
+
+[[operator]]
+id = "difftastic.structural_diff"
+tool = "difftastic"
+input = "BlobDiffPair"
+output = "TriviaVerdictStream"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = false
+requires_compiled_grammar = true
+requires_retype = false
+
+[[operator]]
+id = "rg.scrape_md_headings"
 tool = "rg"
-input = "MarkdownCorpus"
-output = "CitationPinStream"
+input = "MarkdownDoc"
+output = "ColletLocStream"
 status = "shipped"
-scrapes_structured_prose = true
-requires_retype = false
-violates_c4 = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
+requires_retype = true
 
 [[operator]]
-id = "rg.scrape_shell_commands_naive"
+id = "rg.scrape_md_sections_and_tables"
 tool = "rg"
-input = "ShellScriptFile"
-output = "ShellCommandStream"
+input = "MarkdownDoc"
+output = "SpannedJsonl<MdNode>"
 status = "shipped"
-scrapes_structured_prose = true
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "yq_rewrite.clobber_toml_comments"
-tool = "yq_rewrite"
-input = "TomlFileWithOverlay"
-output = "CommentPreservedTomlFile"
+id = "rg.scrape_diff_hunks"
+tool = "rg"
+input = "UnifiedDiffStream"
+output = "ColletLocStream"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
+requires_retype = true
+
+[[operator]]
+id = "rg.scrape_prose_citations"
+tool = "rg"
+input = "MarkdownWithPattern"
+output = "SpannedJsonl<ScanMatch>"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = true
+
+[[operator]]
+id = "rg.scrape_doc_lints"
+tool = "rg"
+input = "DocTreeWithRuleset"
+output = "ColletLocStream"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
+requires_retype = true
+
+[[operator]]
+id = "rg.scrape_custom_logs"
+tool = "rg"
+input = "CustomTextWithGrammar"
+output = "SpannedJsonl<ScanMatch>"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "sd.regex_replace_toml"
+tool = "sd"
+input = "TomlDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "sd.regex_replace_prose"
+tool = "sd"
+input = "MarkdownWithPattern"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "sd.regex_replace_sh"
+tool = "sd"
+input = "ShellDoc"
+output = "SplicedWorktree"
+status = "shipped"
+destroys_comments = false
+drops_root_spans = true
+unsafe_regex_l3 = true
+requires_compiled_grammar = false
+requires_retype = false
 
 # =============================================================================
-# 1. `kerf md` Operators (M3)
-# =============================================================================
-
-[[operator]]
-id = "kerf_md.section_locs"
-tool = "kerf_md"
-input = "MarkdownFile"
-output = "StreamColletLocV1"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_md.frontmatter_sections_jsonl"
-tool = "kerf_md"
-input = "MarkdownFile"
-output = "StreamSpannedRec<MdNode>"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_md.tables_jsonl"
-tool = "kerf_md"
-input = "MarkdownCorpus"
-output = "StreamSpannedRec<MdTable>"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_md.fences_sh_jsonl"
-tool = "kerf_md"
-input = "MarkdownCorpus"
-output = "StreamSpannedRec<MdFenceSh>"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-# =============================================================================
-# 2. `kerf sh` Operators (M3)
-# =============================================================================
-
-[[operator]]
-id = "kerf_sh.parse_jsonl"
-tool = "kerf_sh"
-input = "ShellScriptFile"
-output = "StreamSpannedRec<ShCommand>"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_sh.locs"
-tool = "kerf_sh"
-input = "ShellScriptCorpus"
-output = "StreamColletLocV1"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_sh.audit_fenced_slices"
-tool = "kerf_sh"
-input = "StreamSpannedRec<MdFenceSh>"
-output = "StreamSpannedRec<EmbeddedShAudit>"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-# =============================================================================
-# 3. `kerf toml` Operators (M3)
+# 1. `kerf toml` Operators (1.0-M3 Core Spike)
 # =============================================================================
 
 [[operator]]
-id = "kerf_toml.parse_corpus_jsonl"
+id = "kerf_toml.project_jsonl"
 tool = "kerf_toml"
-input = "TomlCorpus"
-output = "StreamSpannedRec<TomlItem>"
+input = "TomlDoc"
+output = "SpannedJsonl<TomlNode>"
 status = "planned_m3"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_toml.parse_file_jsonl"
-tool = "kerf_toml"
-input = "TomlFile"
-output = "StreamSpannedRec<TomlFileItem>"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
 
 # =============================================================================
-# 4. `kerf yaml` Operators (M3)
+# 2. `kerf yaml` Operators (--json in 1.0-M3; full YAML 1.2 in 1.0-M4)
 # =============================================================================
 
 [[operator]]
-id = "kerf_yaml.parse_corpus_jsonl"
+id = "kerf_yaml.project_json_jsonl"
 tool = "kerf_yaml"
-input = "YamlCorpus"
-output = "StreamSpannedRec<YamlItem>"
+input = "JsonDoc"
+output = "SpannedJsonl<YamlNode>"
 status = "planned_m3"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "kerf_yaml.parse_file_jsonl"
+id = "kerf_yaml.project_yaml_jsonl"
 tool = "kerf_yaml"
-input = "YamlFile"
-output = "StreamSpannedRec<YamlFileItem>"
-status = "planned_m3"
-scrapes_structured_prose = false
+input = "YamlDoc"
+output = "SpannedJsonl<YamlNode>"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_yaml.parse_json_jsonl"
-tool = "kerf_yaml"
-input = "JsonFile"
-output = "StreamSpannedRec<JsonFileItem>"
-status = "planned_m3"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
 
 # =============================================================================
-# 5. `kerf diff` Operators (M3)
+# 3. `kerf diff` Operators (1.0-M3 Core Spike — Token-Stream K5)
 # =============================================================================
 
 [[operator]]
 id = "kerf_diff.patch_locs"
 tool = "kerf_diff"
-input = "UnifiedPatchStream"
-output = "StreamColletLocV1"
+input = "UnifiedDiffStream"
+output = "ColletLocStream"
 status = "planned_m3"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "kerf_diff.classify_blobs"
+id = "kerf_diff.classify_tokens"
 tool = "kerf_diff"
-input = "BlobPair"
-output = "StreamRec<DiffSemanticVerdict>"
+input = "BlobDiffPair"
+output = "TriviaVerdictStream"
 status = "planned_m3"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
+
+# =============================================================================
+# 4. `kerf splice` Operators (3 real CLI modes: apply_batch, merge_overlay, preview_diff)
+# =============================================================================
 
 [[operator]]
-id = "kerf_diff.classify_dirs"
-tool = "kerf_diff"
-input = "SnapshotDirPair"
-output = "StreamRec<DirDiffSemanticVerdict>"
+id = "kerf_splice.apply_batch"
+tool = "kerf_splice"
+input = "SpliceReqStream"
+output = "SplicedWorktree"
 status = "planned_m3"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
-
-# =============================================================================
-# 6. `kerf scan` Operators (M4)
-# =============================================================================
 
 [[operator]]
-id = "kerf_scan.extract_prose_citations"
-tool = "kerf_scan"
-input = "MarkdownCorpus"
-output = "StreamSpannedRec<ProseCitation>"
-status = "planned_m4"
-scrapes_structured_prose = false
+id = "kerf_splice.merge_overlay"
+tool = "kerf_splice"
+input = "TomlOverlayPair"
+output = "SplicedWorktree"
+status = "planned_m3"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_scan.match_in_prose_file"
-tool = "kerf_scan"
-input = "MarkdownFile"
-output = "StreamSpannedRec<ProseMatch>"
-status = "planned_m4"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_scan.rules_locs"
-tool = "kerf_scan"
-input = "RepoDocTree"
-output = "StreamColletLocV1"
-status = "planned_m4"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_scan.grammar_jsonl"
-tool = "kerf_scan"
-input = "CustomSyntaxStream"
-output = "StreamSpannedRec<CustomGrammarMatch>"
-status = "planned_m4"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-# =============================================================================
-# 7. `kerf splice` Operators (M4 pure preview/check, M5 atomic --in-place)
-# =============================================================================
 
 [[operator]]
 id = "kerf_splice.preview_diff"
 tool = "kerf_splice"
-input = "StreamRec<SpliceReq>"
-output = "UnifiedDiffPreview"
-status = "planned_m4"
-scrapes_structured_prose = false
+input = "SpliceReqStream"
+output = "UnifiedDiffStream"
+status = "planned_m3"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_splice.apply_sh_putget"
-tool = "kerf_splice"
-input = "StreamRec<ShSpliceReq>"
-output = "CommentPreservedShFile"
-status = "planned_m5"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_splice.apply_toml_putget"
-tool = "kerf_splice"
-input = "StreamRec<TomlSpliceReq>"
-output = "CommentPreservedTomlFile"
-status = "planned_m5"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_splice.apply_yaml_putget"
-tool = "kerf_splice"
-input = "StreamRec<YamlSpliceReq>"
-output = "CommentPreservedYamlFile"
-status = "planned_m5"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_splice.apply_json_putget"
-tool = "kerf_splice"
-input = "StreamRec<JsonSpliceReq>"
-output = "FormattingPreservedJsonFile"
-status = "planned_m5"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_splice.apply_md_putget"
-tool = "kerf_splice"
-input = "StreamRec<MdSpliceReq>"
-output = "StrippedProseMarkdownFile"
-status = "planned_m5"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "kerf_splice.merge_toml_overlay"
-tool = "kerf_splice"
-input = "TomlFileWithOverlay"
-output = "CommentPreservedTomlFile"
-status = "planned_m5"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
 
 # =============================================================================
-# 8. `kerf schema` Operators (M4)
+# 5. `kerf schema` Operators (Built-ins in 1.0-M3; .kerf in 1.0-M4)
 # =============================================================================
 
 [[operator]]
 id = "kerf_schema.derive_builtin"
 tool = "kerf_schema"
-input = "BuiltInGrammarId"
-output = "JsonSchemaDraft202012"
-status = "planned_m4"
-scrapes_structured_prose = false
+input = "BuiltinCodecId"
+output = "JsonSchema202012"
+status = "planned_m3"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
 id = "kerf_schema.derive_custom"
 tool = "kerf_schema"
-input = "KerfGrammarFile"
-output = "CustomJsonSchemaDraft202012"
+input = "KerfGrammarDoc"
+output = "JsonSchema202012"
 status = "planned_m4"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 # =============================================================================
-# Borrowed Workstation Giant Operators (shipped at baseline)
+# 6. `kerf md` Operators (1.0-M4 Differential-Tested CommonMark + GFM)
+# =============================================================================
+
+[[operator]]
+id = "kerf_md.section_locs"
+tool = "kerf_md"
+input = "MarkdownDoc"
+output = "ColletLocStream"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "kerf_md.project_jsonl"
+tool = "kerf_md"
+input = "MarkdownDoc"
+output = "SpannedJsonl<MdNode>"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+# =============================================================================
+# 7. `kerf sh` Operators (1.0-M4 Differential-Tested POSIX/Bash)
+# =============================================================================
+
+[[operator]]
+id = "kerf_sh.project_jsonl"
+tool = "kerf_sh"
+input = "ShellDoc"
+output = "SpannedJsonl<ShNode>"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "kerf_sh.locs"
+tool = "kerf_sh"
+input = "ShellDoc"
+output = "ColletLocStream"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "kerf_sh.audit_md_fences"
+tool = "kerf_sh"
+input = "SpannedJsonl<MdNode>"
+output = "SpannedJsonl<ShNode>"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+# =============================================================================
+# 8. `kerf scan` Operators (1.0-M4 Linear-Time regex-automata DFA + --in)
+# =============================================================================
+
+[[operator]]
+id = "kerf_scan.match_in_prose"
+tool = "kerf_scan"
+input = "MarkdownWithPattern"
+output = "SpannedJsonl<ScanMatch>"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "kerf_scan.rules_locs"
+tool = "kerf_scan"
+input = "DocTreeWithRuleset"
+output = "ColletLocStream"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+[[operator]]
+id = "kerf_scan.grammar_jsonl"
+tool = "kerf_scan"
+input = "CustomTextWithGrammar"
+output = "SpannedJsonl<ScanMatch>"
+status = "planned_m4"
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
+requires_retype = false
+
+# =============================================================================
+# Vetted Borrowed Composition Giant Operators (shipped at baseline)
 # =============================================================================
 
 [[operator]]
 id = "seam.locate_editor"
 tool = "seam"
-input = "StreamColletLocV1"
-output = "EditorSession"
+input = "ColletLocStream"
+output = "EditorJump"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
 id = "seam.view_diff"
 tool = "seam"
-input = "UnifiedDiffPreview"
-output = "ReviewedDiffView"
+input = "UnifiedDiffStream"
+output = "DiffReviewSession"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
 id = "stride.pick_toml_rec"
 tool = "stride"
-input = "StreamSpannedRec<TomlItem>"
-output = "SelectedSpannedRec<TomlItem>"
+input = "SpannedJsonl<TomlNode>"
+output = "PickedRecord<TomlNode>"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
 id = "jq.audit_md_shape"
 tool = "jq"
-input = "StreamSpannedRec<MdNode>"
-output = "FrontmatterAuditVerdict"
+input = "SpannedJsonl<MdNode>"
+output = "ShapeAuditVerdict"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
-
-[[operator]]
-id = "jq.plan_sh_splice"
-tool = "jq"
-input = "StreamSpannedRec<ShCommand>"
-output = "StreamRec<ShSpliceReq>"
-status = "shipped"
-scrapes_structured_prose = false
-requires_retype = false
-violates_c4 = false
 
 [[operator]]
 id = "jq.plan_toml_splice"
 tool = "jq"
-input = "StreamSpannedRec<TomlFileItem>"
-output = "StreamRec<TomlSpliceReq>"
+input = "SpannedJsonl<TomlNode>"
+output = "SpliceReqStream"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "jq.plan_yaml_splice"
+id = "jq.plan_yaml_or_json_splice"
 tool = "jq"
-input = "StreamSpannedRec<YamlFileItem>"
-output = "StreamRec<YamlSpliceReq>"
+input = "SpannedJsonl<YamlNode>"
+output = "SpliceReqStream"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "jq.plan_json_splice"
+id = "jq.plan_sh_splice"
 tool = "jq"
-input = "StreamSpannedRec<JsonFileItem>"
-output = "StreamRec<JsonSpliceReq>"
+input = "SpannedJsonl<ShNode>"
+output = "SpliceReqStream"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "jq.plan_md_strip_splice"
+id = "jq.plan_prose_splice"
 tool = "jq"
-input = "StreamSpannedRec<ProseMatch>"
-output = "StreamRec<MdSpliceReq>"
+input = "SpannedJsonl<ScanMatch>"
+output = "SpliceReqStream"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "duckdb.query_md_tables"
+id = "duckdb.sql_md"
 tool = "duckdb"
-input = "StreamSpannedRec<MdTable>"
-output = "MdTableSqlReport"
+input = "SpannedJsonl<MdNode>"
+output = "SqlQueryResult"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "duckdb.query_toml_items"
+id = "duckdb.sql_toml"
 tool = "duckdb"
-input = "StreamSpannedRec<TomlItem>"
-output = "TomlSqlReport"
+input = "SpannedJsonl<TomlNode>"
+output = "SqlQueryResult"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "duckdb.query_yaml_items"
+id = "duckdb.sql_yaml"
 tool = "duckdb"
-input = "StreamSpannedRec<YamlItem>"
-output = "YamlSqlReport"
+input = "SpannedJsonl<YamlNode>"
+output = "SqlQueryResult"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
-id = "duckdb.query_custom_records"
+id = "duckdb.sql_scan"
 tool = "duckdb"
-input = "StreamSpannedRec<CustomGrammarMatch>"
-output = "CustomGrammarSqlReport"
+input = "SpannedJsonl<ScanMatch>"
+output = "SqlQueryResult"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
 id = "tally.ingest_citations"
 tool = "tally"
-input = "StreamSpannedRec<ProseCitation>"
-output = "CitationPinStream"
+input = "SpannedJsonl<ScanMatch>"
+output = "TallyLedgerState"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false
 
 [[operator]]
 id = "tally.witness_trivia_diff"
 tool = "tally"
-input = "StreamRec<DirDiffSemanticVerdict>"
-output = "TallyTriviaRenewalReceipt"
+input = "TriviaVerdictStream"
+output = "TallyLedgerState"
 status = "shipped"
-scrapes_structured_prose = false
+destroys_comments = false
+drops_root_spans = false
+unsafe_regex_l3 = false
+requires_compiled_grammar = false
 requires_retype = false
-violates_c4 = false

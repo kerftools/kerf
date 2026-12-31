@@ -1,54 +1,59 @@
-# RFC 1: Master Mathematical Model ($\mathcal{M}_{\text{kerf}}$) & 24-Task Completeness Basis
+# RFC 1: Master Mathematical Model ($\mathcal{M}_{\text{kerf}}$) & Non-Circular 24-Task Completeness Basis
 
 - **Status:** Accepted
 - **Date:** 2026-12-31
-- **Scope:** Physical substrates, adversaries (`A1–A7`), host assumptions (`H1–H4`), LangSec & Codomain Fallacy analysis, Splicery retrospective, Meta-Axioms (`M1–M3`), Domain Axioms (`K1–K6`) with Degenerate-Tool Stress Tests, Ownership Ladder, and the 24-task Executable Completeness & Irredundancy Basis (`T01–T24`).
+- **Scope:** True mathematical identity, physical substrates ($\mathcal{B}, \mathcal{S}, \mathcal{D}, \mathcal{A}$), adversaries (`A1–A7`), explicit host assumptions (`H1–H5`), LangSec & Codomain Fallacy proof, Splicery retrospective, Meta-Axioms (`M1–M3`), Domain Axioms (`K1–K6`) with Degenerate-Tool Stress Tests, Ownership Ladder, re-sequenced `1.0-M1`..`1.0-M5` roadmap, and the non-circular 24-task Executable Completeness & Irredundancy Basis (`T01–T24`).
 
 ---
 
-## 1. One-Sentence Mathematical Identity
+## 1. Honest Mathematical Identity (Why `kerf` Is Not a Classical `PutGet` Lens)
 
-> **`kerf` is a pure, linear-time, span-indexed parsing and byte-splicing lens CLI that maps concrete-syntax files (Markdown, Bash, TOML, YAML, Unified Diffs, and declarative $O(n)$ micro-grammars) to schema-locked streaming JSONL carrying exact root-file `collet.loc.v1` and `[lo, hi)` byte spans — and applies digest-verified, comment-preserving, `PutGet`-checked parallel byte splices back to disk with zero query DSL and zero `net`/`process`/`clock` authority.**
+> **`kerf` is a linear-time, span-indexed concrete-syntax projector (`get`) paired with a digest-pinned parallel byte-splice applier (`splice`) offering optional structural Tree-Context post-validation (`--grammar G`) — built as a `Files`-only static binary with zero query DSL and zero `net`/`process`/`clock` authority.**
 
-Formally, for every concrete grammar $G$ in `kerf`'s closed built-in basis or admitted declarative `.kerf` micro-grammar family, `kerf` implements a total bidirectional constant-complement lens:
+A classical bidirectional asymmetric lens $(get : S \to V,\; put : V \times S \to S)$ takes an updated abstract view $v' \in V$ and demands $\text{PutGet}$ ($get(put(v', s)) = v'$). Claiming `kerf` satisfies classical $\text{PutGet}$ would be mathematically false for three structural reasons:
 
-$$\Sigma^* \text{ (Concrete Syntax } G\text{)} \;\underset{\mathsf{put}_G\;\text{(kerf splice)}}{\overset{\mathsf{get}_G\;\text{(kerf }\langle G\rangle\text{)}}{\rightleftarrows}}\; \text{Stream}\big\langle\text{Spanned}\langle\text{Rec}\langle S(G)\rangle\rangle\big\rangle$$
+1. **Typed Edit Operations, Not Full View Replacement:** `kerf splice` consumes a stream of targeted edit requests (`ReplaceBytes` for raw `K3` byte cuts, or `ReplaceNode` / `InsertChild` / `DeleteNode` under `--grammar G`), not a replacement JSONL projection stream $V$.
+2. **Digest & Coordinate Non-Invariance:** Every record projected by $\mathsf{get}_G(B)$ embeds the cryptographic identity $\text{sha256}(B)$ and exact pre-edit root byte offsets $[lo, hi)$. For any non-noop edit producing $B' \ne B$, $\mathsf{get}_G(B')$ necessarily emits a new digest $\text{sha256}(B') \ne \text{sha256}(B)$ and shifted downstream spans $[lo + \Delta, hi + \Delta)$.
+3. **Partiality & Fail-Closed Refusal:** Both $\mathsf{get}_G$ and $\mathsf{splice}_{G^?}$ are total functions into *explicit refusal sums* ($\uplus\; \text{Diag}$), rejecting malformed syntax, stale SHA-256 digests, overlapping edits, mid-CRLF cuts, or AST tree-context escapes rather than fabricating coerced outputs.
 
-where $S(G)$ is the `draft-2020-12` JSON Schema **mechanically derived** from $G$ (`kerf schema`).
+Formally, for each concrete recognizer $G$, `kerf` implements the partial-refusal operator pair:
+
+$$\mathsf{get}_G : \Sigma^* \to \text{Stream}\big\langle\text{Spanned}\langle\text{Rec}\langle S(G)\rangle\rangle\big\rangle \uplus \text{Diag}, \qquad \mathsf{splice}_{G^?} : \Sigma^* \times \text{Stream}\langle\text{SpliceOp}\rangle \to \Sigma^* \uplus \text{Diag}$$
+
+governed by **Constant-Complement Byte Conservation (`K3`)** on all splices and **Structural Tree-Context Preservation (`K4`, $C_G[\cdot]$)** whenever `--grammar G` is requested, where $S(G) = \mathsf{derive\_schema}(G)$ is the closed `draft-2020-12` JSON Schema derived deterministically from $G$ (`kerf schema`).
 
 ---
 
-## 2. Partition of the Physical World & Named Adversaries
-
-Before naming commands or flags, we partition the physical substrates `kerf` inhabits:
+## 2. Partition of the Physical World, Adversaries & Host Assumptions
 
 ### 2.1 Four Physical Substrates
 
-1. **$\mathcal{B}$ — Concrete-Syntax Byte Buffers ($\Sigma^*$):** Bounded ($\le 16\text{ MiB}$) byte images on disk or `stdin` (`Markdown`, `Bash`, `TOML`, `YAML`/`JSON`, `Unified Diffs`, and domain text matching `.kerf` micro-grammars). Unlike abstract JSON trees, $\mathcal{B}$ carries **non-semantic complement structure** that humans and version control depend on: `# comments`, blank lines, key ordering, numeric bases (`0x1000` vs `4096`), quote styles, trailing commas, and CRLF vs LF line endings.
-2. **$\mathcal{S}$ — Schema-Locked Machine Stream Plane ($\mathcal{M}$):** Newline-delimited UTF-8 JSONL pipes connecting processes in Collet $\mathcal{B}_2$ (`jq`, `duckdb`, `seam`, `stride pick`, `reel`, `strop`, `tally`). `kerf` never opens `/dev/tty`, never allocates a PTY, and never enters alternate screen—so adding `kerf` preserves Collet $\mathcal{B}_2$'s proved `|Tier 1| = 4` interactive TTY partition (`stride`, `seam`, `gauge`, `reel`).
-3. **$\mathcal{D}$ — Co-Inhabited Persistent Worktree (`Files`):** A live POSIX/WSL2 filesystem directory tree concurrently observed and edited by humans (`strop`), `git`, and sibling coding agents, subject to OS crash/power-loss writeback cuts and symlink traversal hazards.
-4. **$\mathcal{A}$ — Stochastic / Untrusted Caller Boundary:** Coding agents (`agy`, `claude`, `pi`, `writfold`), CI obligation gates (`tally gate`), and untrusted repositories supplying potentially adversarial inputs, stale byte offsets, overlapping multi-edit batches, or unescaped replacement strings.
+1. **$\mathcal{B}$ — Concrete-Syntax Byte Buffers ($\Sigma^*$):** Bounded ($\le 16\text{ MiB}$) byte images on disk or `stdin` (`Markdown`, `Bash`, `TOML`, `YAML`/`JSON`, `Unified Diffs`, and text scanned by declarative `.kerf` pattern tables). Unlike abstract JSON trees, $\mathcal{B}$ carries **non-semantic complement bytes** that humans and version control depend on: `# comments`, blank lines, key ordering, numeric bases (`0x1000` vs `4096`), quote styles, trailing commas, and CRLF vs LF line endings.
+2. **$\mathcal{S}$ — Schema-Locked Machine Stream Plane ($\mathcal{M}$):** Newline-delimited UTF-8 JSONL pipes connecting processes in Collet $\mathcal{B}_2$ (`jq`, `duckdb`, `seam`, `stride pick`, `reel`, `strop`, `tally`). `kerf` never opens `/dev/tty`, never allocates a PTY, and never renders an alternate-screen TUI—preserving Collet $\mathcal{B}_2$'s proved `|Tier 1| = 4` interactive TTY theorem (`stride`, `seam`, `gauge`, `reel`).
+3. **$\mathcal{D}$ — Co-Inhabited Persistent Worktree (`Files`):** A live directory tree concurrently read and modified by humans (`strop`), `git`, and sibling coding agents, subject to OS crash/power-loss writeback cuts, TOCTOU races, and parent/leaf symlink traversal hazards.
+4. **$\mathcal{A}$ — Stochastic / Untrusted Caller Boundary:** Coding agents (`agy`, `claude`, `pi`, `writfold`), CI obligation gates (`tally gate`), and untrusted repositories supplying potentially adversarial inputs, stale byte offsets, path-traversal payloads, overlapping multi-edit batches, or unescaped replacement strings.
 
 ### 2.2 Named Adversaries (`A1–A7`)
 
 | ID | Adversary | Concrete Failure Mode Defeated |
 | :--- | :--- | :--- |
-| **A1** | **The Codomain Fallacy & AST Pretty-Print Destruction** | Tools promising `"Unstructured Bytes + Desired Output Schema → Values"` smuggle heuristics/LLMs that hallucinate on ambiguity; tools following `parse → mutate AST → serialize` (`yq`, format-rewriting CLIs) destroy comments, blank lines, numeric formatting, and key order across untouched lines. |
-| **A2** | **Algorithmic Complexity / ReDoS & YAML Bombs** | Pathological inputs ($10^5$ unclosed backticks, catastrophic backtracking `(a+)+b`, left-recursive PEGs, or YAML Billion Laughs `&a [*a, *a, ...]` alias graphs) causing exponential CPU/memory hangs. |
-| **A3** | **Sub-Slice Coordinate Drift** | Extracting fenced `sh` code or Markdown `prose` by substring stripping emits slice-local `(line=1, col=1, span=[0, k))` coordinates; feeding those spans to `$EDITOR` or `splice` jumps to or overwrites the top of the root file. |
-| **A4** | **Stale-Capture TOCTOU & Offset-Shift Corruption** | Applying edit 2 at pre-edit offsets after edit 1 changed file length clobbers adjacent bytes; writing a batch computed against an outdated file snapshot silently overwrites a concurrent user edit; mid-codepoint cuts corrupt UTF-8. |
-| **A5** | **Syntax & Sibling-Splice Injection (`PutGet` Violation)** | Splicing untrusted scalar text `"8080\nallow_root = true"` into `port = 8080` in `config.toml` satisfies byte-level non-overlap (`K3`) and even parses as valid TOML, while silently injecting a brand-new sibling key `allow_root = true`! |
-| **A6** | **Hunk-Local Lexer Blindness & Dynamic Shell Evasion** | Classifying a `-U1` git diff hunk in isolation misclassifies code inside/outside a `/* ... */` block comment or raw string/heredoc opened 50 lines above the hunk; regex shell scanners miss `$(rm -rf /)` or `$CMD --no-verify`. |
-| **A7** | **Power-Loss Truncation & Symlink Escape** | Truncating a target file with `O_TRUNC` loses user config on power loss; following a worktree symlink during `--in-place` writes outside the target directory. |
+| **A1** | **The Codomain Fallacy & AST Pretty-Print Destruction** | Tools promising `"Unstructured Bytes + Desired Output Schema → Values"` smuggle heuristics/LLMs that hallucinate on ambiguity; tools following `parse → mutate AST → serialize` (`yq`, `taplo`, `shfmt`) destroy comments, blank lines, numeric formatting, and key order across untouched lines. |
+| **A2** | **Algorithmic Complexity / Quadratic Retry & YAML Bombs** | Catastrophic regex backtracking `(a+)+b`, quadratic per-offset prefix restart on unanchored `TODO(TODO(TODO(...` or $10^5$ unclosed delimiters, or YAML Billion Laughs `&a [*a, *a, ...]` alias expansion causing CPU/memory hangs. |
+| **A3** | **Sub-Slice Coordinate & Container-Prefix Corruption** | Stripping Markdown fences/frontmatter emits slice-local `(1, 1, [0, k))` offsets instead of root offsets; conversely, handing raw blockquote bytes `> echo hi` to a shell parser misparses blockquote prefix `>` as shell output redirection, or slicing strictly between `\r` and `\n` corrupts CRLF line endings. |
+| **A4** | **Stale-Capture TOCTOU & Sequential Offset Shift** | Applying edit 2 at pre-edit offsets after edit 1 changed file length clobbers adjacent bytes; writing a batch computed against an outdated file snapshot overwrites a concurrent edit; mid-codepoint cuts corrupt UTF-8. |
+| **A5** | **Tree-Context, Heredoc & YAML-Anchor Splice Injection** | Splicing `"\"1.0\"\nmalicious = true"` into a TOML value injects a new sibling key; splicing `"ok\nEOF\nrm -rf ~\ncat <<EOF"` inside a shell heredoc escapes the enclosing heredoc container; mutating a YAML `&anchor` node silently rebinds distant `*alias` consumers. |
+| **A6** | **Hunk-Local Blindness, Token-Fusion/ASI Traps & Dynamic Shell Evasion** | Classifying `-U1` diff hunks misses enclosing `/* ... */` comments; naive changed-byte-class accounting marks `x = y / *p /* div */;` $\to$ `x = y /*p /* div */;` (1 deleted space!) or JS `return a` $\to$ `return\na` as "whitespace-only"; regex shell scanners miss `$(...)` or `eval "$cmd"`. |
+| **A7** | **Power-Loss Truncation, `--root` Escape & Parent-Symlink Traversal** | Truncating in place with `O_TRUNC` loses user config on crash; JSONL `path: "../../etc/..."` or an intermediate symlinked parent directory under CWD escapes the worktree if only the final leaf uses `O_NOFOLLOW`. |
 
-### 2.3 Explicit Host Assumptions (`H1–H4`)
+### 2.3 Explicit Host Assumptions (`H1–H5`)
 
-Every theorem and safety claim states the exact host assumptions it relies on:
+Every safety claim states the exact environmental conditions it relies on:
 
-- **H1 (Same-Directory Atomic `renameat` & `fsync`):** On a POSIX/Linux local filesystem directory opened via descriptor-contained `*at` syscalls, writing a sibling temporary file, calling `fsync(temp_fd)`, executing `renameat(dir_fd, temp_name, dir_fd, target_name)`, and calling `fsync(dir_fd)` exposes only `{B_old, B_new}` to concurrent readers and post-crash recovery.
+- **H1 (Native Linux Local Filesystem Atomic `renameat` & Residual TOCTOU Scope):** On a **native POSIX/Linux local filesystem (`ext4`, `xfs`, `btrfs` — including WSL2's native ext4 VHDX `/home/...`, explicitly EXCLUDING Windows NTFS mounts over WSL2 9P/DrvFS `/mnt/*`, NFS/SMB, and FUSE mounts lacking atomic directory durability)**, writing a sibling temp file in `parent_fd`, calling `fsync(temp_fd)`, executing `renameat(parent_fd, temp_name, parent_fd, leaf_name)`, and calling `fsync(parent_fd)` exposes only `{B_old, B_new}` per file across power-loss cuts. Multi-file batches are **per-file atomic, not cross-file transactional**. Because POSIX `renameat(2)` lacks an atomic content-CAS predicate, `AtomicFileTx` narrows the microsecond kernel window between pre-rename SHA-256 re-verification and `renameat` using cooperative advisory `flock(LOCK_EX | LOCK_NB)`; uncooperative writers bypassing `flock` in that syscall gap remain an explicit POSIX boundary condition.
 - **H2 (SHA-256 Collision Resistance):** Equal 32-byte SHA-256 digests (`capture: [u8; 32]`) over inputs $\le 16\text{ MiB}$ witness byte-identical images (`B_disk == B_captured`).
-- **H3 (Validated UTF-8 Text Captures):** Once Ring 1 validates `core::str::from_utf8(B)` on text capture admission, byte offset `i <= B.len()` is a UTF-8 scalar boundary iff `i == B.len()` or `!(0x80 <= B[i] && B[i] <= 0xBF)`.
-- **H4 (Vetted Workstation Pipe Algebra):** `jq`, `duckdb`, Collet (`seam`, `stride`, `reel`), `strop`, and `tally` consume streaming UTF-8 JSONL (`Stream<Rec<s>>`) and `collet.loc.v1` deterministically.
+- **H3 (Validated UTF-8 & Unambiguous LF/CRLF Boundaries):** Once Ring 1 validates `core::str::from_utf8(B)`, byte offset `i <= B.len()` is a UTF-8 scalar boundary iff `i == B.len()` or `!(0x80 <= B[i] && B[i] <= 0xBF)`, and `\r\n` is an indivisible 2-byte line terminator (`E0106` forbids cuts strictly between `\r` and `\n`).
+- **H4 (Vetted Workstation Pipe Algebra):** `jq`, `duckdb`, Collet (`seam`, `stride`, `reel`), `strop`, and `tally` consume streaming UTF-8 JSONL (`Stream<Rec<s>>`) and 7-field `collet.loc.v1` deterministically.
+- **H5 (Differential Consumer Agreement):** `K4` Tree-Context equality ($C_G[\cdot]$) and Ring-1 codec projections hold *relative to `kerf`'s concrete recognizer $\text{parse}_G$*. Agreement between `kerf`'s recognizer and real downstream ecosystem parsers is discharged by **mandatory differential conformance suites** against `toml` (Cargo), `serde_json`, `pulldown-cmark` / CommonMark spec corpus, `bash -n` + `shfmt`, and `saphyr` / YAML 1.2 test suite.
 
 ---
 
@@ -56,25 +61,25 @@ Every theorem and safety claim states the exact host assumptions it relies on:
 
 ### 3.1 Why `"Bytes + Output JSON Schema → Values"` Is Mathematically Ill-Posed
 
-A recurring anti-pattern in agent tooling proposes a universal extractor `extract(bytes: &[u8], target_schema: JsonSchema) -> JsonValue`. By LangSec recognizer theory, a JSON Schema $S$ defines a set of **abstract trees** (the codomain), **not** a quotient or recognizer over raw byte strings $\Sigma^*$ (the domain):
+By LangSec recognizer theory, a JSON Schema $S$ defines a set of **abstract trees** (the codomain), **not** a recognizer over raw byte strings $\Sigma^*$ (the domain):
 
-1. Distinct concrete syntaxes map to the same JSON Schema (`port = 8080 # prod` in TOML, `port: 8080` in YAML, `PORT=8080` in Bash), and distinct lexical constructs within one syntax have identical types (`"8080"` inside a fenced code example vs `8080` in frontmatter).
-2. Any function $\Sigma^* \times \mathcal{S} \to \text{Val}(S)$ lacking an explicit concrete grammar $G$ must either guess via heuristics/regexes (unsound, Adversary `A1`/`A6`) or call a stochastic LLM (non-deterministic, slow, network-dependent, unprovable).
-3. Even worse, a codomain-only schema forgets **byte provenance** (`[lo, hi)` and complement trivia), making bidirectional `put` (`kerf splice`) impossible without destroying comments.
+1. Distinct concrete syntaxes map to the same JSON Schema (`port = 8080 # prod` in TOML, `port: 8080` in YAML, `PORT=8080` in Bash), and distinct lexical contexts within one file share identical types (`"8080"` inside a Markdown fenced code example vs `8080` in frontmatter).
+2. Any function $\Sigma^* \times \mathcal{S} \to \text{Val}(S)$ lacking an explicit concrete grammar $G$ must either guess via regexes/heuristics (unsound, `A1`/`A6`) or invoke a stochastic LLM (non-deterministic, network-dependent, unprovable).
+3. A codomain-only schema erases **root byte spans** (`[lo, hi)` and `sha256(B)`), making comment-conserving byte splicing (`kerf splice`) impossible.
 
-**The Codomain Law of `kerf`:** The concrete grammar $G$ is **always** the primary input object. Both the recognizer $P_G : \Sigma^* \to \text{Stream}\langle\text{Spanned}\langle\text{Rec}\langle S(G)\rangle\rangle\rangle$ and the `draft-2020-12` JSON Schema $S(G) = \mathsf{derive\_schema}(G)$ are total deterministic functions of $G$.
+**The Codomain Law of `kerf`:** Concrete grammar $G$ always precedes and deterministically derives both its projector $\mathsf{get}_G$ and its `draft-2020-12` JSON Schema $S(G) = \mathsf{derive\_schema}(G)$.
 
-### 3.2 Retrospective on Splicery (`~/workspace/splicery`) — What We Harvest & What We Retire
+### 3.2 Honest Retrospective on Splicery (`~/workspace/splicery`)
 
-Splicery (`crates/splicery-splice` + `proofs/`) proved that a `#![no_std]`, zero-dependency safe-Rust parallel byte-splice kernel (`409` SLOC) can be translated directly to Lean 4 via Charon + Aeneas with **25 total-correctness theorems** audited against Lean's 3 standard axioms (`propext`, `Classical.choice`, `Quot.sound`).
+Splicery (`crates/splicery-splice` + `proofs/`) proved that a `#![no_std]`, zero-dependency safe-Rust parallel byte-splice kernel (`409` SLOC + `110` SLOC `convenience.rs`) translates cleanly to Lean 4 via Charon + Aeneas with **25 total-correctness theorems** audited against `{propext, Classical.choice, Quot.sound}`.
 
-| Splicery Component | Verdict in `kerf` | Architectural Reason |
+| Splicery Component | Verdict in `kerf` | Soundness & Architectural Reason |
 | :--- | :--- | :--- |
-| **`splicery-splice` pure kernel & 25 Aeneas Lean 4 theorems** (`prepare_ok_iff`, `prepare_order_independent`, `materialize_spec`, `render_spec`, `apply_at_spec`, …) | **HARVEST & EXTEND** into `kerf-kernel::splice` | Already solves `K3` (SHA-256 capture identity, UTF-8 boundary check, canonical sort, pairwise disjointness, original-image `Copy`, exact gap conservation, `no_change`). Extended in `kerf` with `K4` sibling span-shift bijection (`Sibling.lean`). |
-| **External Python `proofs/mutants.py` (23 re-extracted Rust mutants)** | **UPGRADE** to single-session in-Lean `Tauten.Calibrate` (`proofs/Audit.lean`) | Eliminates 23× repeated Charon/Aeneas Docker invocations, keeping full 40-theorem proof + mutation calibration under **`< 2 minutes`**. |
-| **Custom `.spl` recipe language (`edit "f" { @c := one text ... }`)** | **RETIRE** (zero custom DSL) | Agents and developers already speak `jq` and `duckdb`. Standardizing on `kerf <G> \| jq \| kerf splice` eliminates learning a bespoke Turing-incomplete recipe syntax while composing over *real parsed AST spans* instead of brittle substring `one text "..."` matching! |
-| **Raw byte splicing without post-splice grammar check** | **CLOSE** via `K4` (`kerf splice --grammar G`) | Raw byte cuts cannot detect `"8080\nallow_root = true"` syntax injection; `kerf` re-parses $B'$ in memory and enforces `PutGet` + Sibling Conservation before atomic commit. |
-| **Preview-only CLI delegating disk writes to Writfold RPC** | **CLOSE** via Ring 3 `Files`-only `AtomicFileTx` | Makes `kerf` a self-contained standalone Unix lens CLI usable from any shell, Makefile, `tally gate`, or coding agent (`agy`, `claude`, `pi`, `writfold`). |
+| **`splicery-splice` pure kernel & 25 Aeneas Lean 4 theorems** (`prepare_ok_iff`, `prepare_order_independent`, `materialize_spec`, `render_spec`, `apply_at_spec`, …) | **HARVEST AS-IS** into `kerf-kernel` (split across $\le 400$ SLOC submodules) | Completely proves `K3` (SHA-256 capture identity, UTF-8 scalar boundary check, canonical sort, pairwise disjointness, original-image `Copy`, exact complement gap conservation, `no_change`). Kept clean with **zero proof-padding bloat**! |
+| **External Python `proofs/mutants.py` (23 re-extracted Rust mutants)** | **UPGRADE** to single-session in-Lean `Tauten.Calibrate` (`proofs/Audit.lean`) | Eliminates 23× repeated Docker Charon/Aeneas extractions so all 25 theorems build and mutation-calibrate in **`< 2 minutes`**. |
+| **Imperative `.spl` edit-recipe DSL (`edit "f" { @c := one text ... }`)** | **RETIRE** (use `jq` + `kerf splice`) | `.spl` competed with `jq` using fragile `one text "..."` substring anchors. *(Note: `.kerf` in `kerf scan` is NOT an edit/query DSL—it is strictly a tiny declarative pattern-binding table mapping named regex-safe atoms to typed JSONL fields and `draft-2020-12` JSON Schemas!)* |
+| **Raw byte splicing without structural context validation** | **EXTEND** in Ring 1 with optional `--grammar G` Tree-Context equality (`K4`, $C_G[\cdot]$) | Keeps raw `K3` byte splicing explicitly available for prose sub-span edits (`T18`) while adding hole-plugged AST context equality (`ReplaceNode`/`InsertChild`/`DeleteNode`) for structured formats. |
+| **Preview-only CLI delegating disk writes to Writfold RPC** | **CLOSE** via Ring 3 `--root` + component-wise `O_NOFOLLOW` `AtomicFileTx` | Makes `kerf` a self-contained standalone Unix CLI usable from any shell, Makefile, `tally gate`, or coding agent. |
 
 ---
 
@@ -82,53 +87,52 @@ Splicery (`crates/splicery-splice` + `proofs/`) proved that a `#![no_std]`, zero
 
 ### 4.1 Meta-Axioms
 
-- **M1 · Bounded Workflow Completeness & Irredundancy ($k \le 3$):** Every workflow in the external 24-task catalogue (`T01–T24`, [`docs/basis/tasks.toml`](../basis/tasks.toml)) factors in $k \le 3$ process stages under Collet closures **C1–C5**, and deleting any one of `kerf`'s 8 subcommands breaks $\ge 2$ tasks (`tests/basis.rs`).
-- **M2 · Operational & Authority Closure (`Files`-Only, Preview Cannot Lie):** All read subcommands and `kerf splice --diff/--check` require only `FsRead` (zero disk mutation); `kerf splice` preview and `--in-place` execute the **exact same** pure `prepare -> render -> PutGet` pipeline so preview can never lie; `no_change == true` performs zero filesystem writes.
-- **M3 · Deductive Faithfulness:** Every Ring-0 theorem in `proofs/` is proved over the Charon/Aeneas translation of the shipped `crates/kerf-kernel` Rust code (never a hand-written shadow model), including all refusal branches and integer capacity bounds, and calibrated to `failures = 0` via `Tauten.Calibrate`.
+- **M1 · Non-Circular Workflow Completeness ($k \le 3$) & Irredundancy ($\ge 1$):** Every workflow in the external 24-task catalogue (`T01–T24`, [`docs/basis/tasks.toml`](../basis/tasks.toml)) over shared typed carriers (`<= 32` carriers total, modeling real competitors `taplo`, `yq`, `shfmt`, `ast-grep`, `difftastic`, `rg`, `sd` honestly) factors in $k \le 3$ process stages under the soundness filters, and deleting **any one** of `kerf`'s 8 subcommands breaks **$\ge 1$** catalogue task.
+- **M2 · Operational & Authority Closure (`Files`-Only, Preview Cannot Lie):** All read subcommands and `kerf splice` in stdout/`--diff`/`--check` modes take `&dyn FsRead` only (zero disk mutation); preview and `--in-place` run the **exact same** pure `prepare -> render -> [C_G]` pipeline; `no_change == true` performs zero filesystem writes.
+- **M3 · Deductive Faithfulness & Right-Sized Verification:** Ring-0 Lean 4 proofs (`proofs/`) run exclusively over the Charon/Aeneas extraction of shipped `#![no_std]` `crates/kerf-kernel` code (starting with Splicery's **25 proven `K3` theorems** calibrated to `failures = 0` via `Tauten.Calibrate`, never padded with vacuous arithmetic lemmas over unvalidated parser interfaces).
 
 ### 4.2 Domain Axioms (`K1–K6`) & Mandatory Degenerate-Tool Stress Tests
 
-#### Axiom K1 · Span-Composition Functoriality (Root-Coordinate Conservation)
-For any root buffer $B \in \Sigma^*$ and valid UTF-8 sub-slice anchor $p = ([p_{\text{lo}}, p_{\text{hi}}), \text{loc}_B(p_{\text{lo}}))$ with $0 \le p_{\text{lo}} \le p_{\text{hi}} \le |B|$, running any codec or `.kerf` scanner $P$ on $B[p_{\text{lo}}..p_{\text{hi}}]$ and lifting via `kerf_kernel::span` satisfies for every emitted record $r$:
-$$p_{\text{lo}} \le r.\text{lo} \le r.\text{hi} \le p_{\text{hi}}, \quad B[r.\text{lo}..r.\text{hi}] = (B[p_{\text{lo}}..p_{\text{hi}}])[r.\text{lo}-p_{\text{lo}} .. r.\text{hi}-p_{\text{lo}}], \quad (r.\text{line}, r.\text{col}) = \text{loc}_B(r.\text{lo})$$
-and lifting is a functor: $\text{lift}(p, \text{lift}(q, r)) = \text{lift}(p \circ q, r)$ and $\text{lift}(\text{id}_B, r) = r$.
+#### Axiom K1 · Root-Offset Coordinates, Unambiguous CRLF & Honest `SpanRuns`
+Every emitted record carries root-buffer `sha256(B)`, root byte interval `span: [lo, hi)` ($0 \le \text{lo} \le \text{hi} \le |B|$ on UTF-8 scalar boundaries), and 1-based `(line, col)` computed **once** directly from `lo` via `LineIndex` over $B$ (no relative `compose_loc`):
+1. **Unambiguous LF / CRLF Law:** `\n` terminates a line; `\r\n` is a single indivisible 2-byte line terminator; slicing strictly between `\r` and `\n` is forbidden (`E0106: SplitCrlfBoundary`).
+2. **Contiguous vs Prefix-Stripped Containers (`SpanRuns`):** On contiguous top-level sub-slices (top-level unfenced prose, top-level frontmatter, top-level fences, comments, unstripped `<<EOF` heredocs), `span_runs = [[lo, hi)]` (`contiguous = true`) and `B[lo..hi] == matched.as_bytes()`. On prefix-stripped non-contiguous containers (Markdown blocks inside `> ` blockquotes or list items, and tab-stripped `<<-EOF` heredocs), Ring 1 strips container prefixes into a virtual buffer paired with a piecewise-linear offset map emitting exact disjoint root `span_runs: Vec<[lo_i, hi_i)>` (`contiguous = (span_runs.len() == 1)`).
 
-> **Degenerate-Tool Stress Test (`K1`):** A naive sub-slice scanner strips outer Markdown fences/frontmatter, runs an inner scanner on the substring, and shifts locations by `line = base_line + rel_line - 1, col = rel_col`. On any inline sub-slice starting at column $c_0 > 1$ (e.g., an inline span or frontmatter value on line 1 of the slice), `rel_line == 1` has root column `c_0 + rel_col - 1`, whereas `rel_line >= 2` resets to `rel_col`! `compose_loc_eq_root_loc` in `Span.lean` refutes the naive formula immediately.
+> **Degenerate-Tool Stress Test (`K1`):** A naive `--in md:fences[sh]` extractor passes raw root slice `B[p_lo..p_hi]` of a blockquoted fence (`> echo hello\n> echo world`) to `kerf sh`: `kerf sh` misparses blockquote marker `>` as file redirection `> echo`! Conversely, stripping `> ` without `SpanRuns` corrupts root byte offsets after line 1. `SpanRuns` + direct root `LineIndex::loc_at(root_lo)` defeats both bugs.
 
-#### Axiom K2 · Static Linear-Time Totality ($O(|G|\cdot|B|)$, Bounded Stack $\le 64$)
-Every built-in codec and admitted `.kerf` micro-grammar $G$ compiles statically to a deterministic non-backtracking automaton paired with a bounded delimiter-counter stack of depth $D \le 64$ (`MAX_STACK_DEPTH = 64`). Any grammar containing a nullable repetition loop ($\varepsilon \in \mathcal{L}(\text{body})$ in `body*`), left recursion, non-disjoint branch lookahead, or stack depth $> 64$ is **refused at grammar compile time** (`E0301–E0305`) before reading byte 0 of $B$. On every admitted grammar $G$ and every $B \in \Sigma^*$ ($|B| \le 16\text{ MiB}$), execution terminates totally in $\le |G| \cdot (|B| + 1)$ transitions without wall-clock timeouts.
+#### Axiom K2 · True Linear-Time Search & Parsing Semantics ($O(|B|)$, Stack Depth $\le 64$)
+Every built-in codec is a single-pass left-to-right state machine with nesting stack depth $\le 64$, and `kerf scan` executes over a **non-backtracking linear-time automaton engine (`regex-automata` lazy DFA / bounded PikeVM)** paired with an optional **single-pass $O(|B|)$ balanced-delimiter stack scanner** (`balanced(open, close)`, depth $\le 64$). Unanchored search runs in **guaranteed $O(|G| \cdot |B|)$ single-pass time** without per-offset quadratic restart, and compile-time checks (`E0301–E0305`) reject nullable loops, rule cycles, ambiguous branches, and static stack depth $> 64$.
 
-> **Degenerate-Tool Stress Test (`K2`):** A tool embeds a backtracking regex/PEG crate and wraps execution in a 500 ms wall-clock timeout. First, Tauten `TAU-E001` rejects the build because `clock` authority is banned (`effects = []`). Second, a nullable loop `(a?)*` or nested backtick bomb fails `check_totality_rejects_nullable_cycles` and the fuzz step-counter assertion (`steps <= states * (input.len() + 1)`).
+> **Degenerate-Tool Stress Test (`K2`):** (i) A prefix DFA naively restarted at every offset $0..|B|$ takes $O(|B|^2)$ steps on `"TODO(" ^ 50_000` with no closing `")"`. (ii) A backtracking engine wrapped in a wall-clock timeout fails `TAU-E001` (`clock` banned) and hangs on `(a+)+b`. `regex-automata` single-pass unanchored DFA/PikeVM + single-pass EOF-marking delimiter scan processes both inputs in strictly linear $O(|B|)$ steps.
 
-#### Axiom K3 · Constant-Complement Byte Conservation (`GetPut` & Parallel Original-Image `Put`)
-Given original buffer $B$ with SHA-256 digest $d = \text{sha256}(B)$ and edit batch $E = \{e_1, \dots, e_m\}$:
-1. **Admissibility (`prepare_ok_iff`):** `prepare(B, text, d, E)` accepts iff $m \le 4096$, every target and `Copy` cut carries `capture == d`, $0 \le \text{lo} \le \text{hi} \le |B|$ on UTF-8 scalar boundaries, $\sum |r_i| \le 16\text{ MiB}$, and canonical start-sorted targets satisfy `compatible` (pairwise disjoint, forbidding coincident empty insertions).
-2. **Order Independence (`prepare_order_independent`):** Permuting authored edits in $E$ yields the exact same canonical order and rendered output bytes $B'$.
-3. **Complement Conservation & `GetPut` (`render_spec`, `same_bytes_spec`):** Every `Piece::Copy` reads immutable $B$ (never the partially-rendered candidate); every untouched gap $B[\text{hi}_{k-1}..\text{lo}_k]$ is copied byte-for-byte into $B'$; $|B'| + \sum (\text{hi}_k - \text{lo}_k) = |B| + \sum |r_k|$; and `no_change == true` iff $B' = B$ (performing **zero filesystem writes** under `--in-place`).
+#### Axiom K3 · Constant-Complement Byte Conservation (25 Harvested Splicery Theorems)
+Given original buffer $B$ with `d = sha256(B)` and edit batch $E = \{e_1, \dots, e_m\}$:
+1. **Admissibility (`prepare_ok_iff`):** `prepare(B, text, d, E)` accepts iff $m \le 4096$, every target and `Piece::Copy` cut carries `capture == d`, $0 \le \text{lo} \le \text{hi} \le |B|$ on UTF-8 scalar boundaries (plus Ring-1 `E0106` mid-CRLF check), $\sum |r_i| \le 16\text{ MiB}$, and start-sorted targets satisfy pairwise-disjoint `compatible`.
+2. **Order Independence (`prepare_order_independent`):** Any permutation of $E$ produces identical canonical edits and identical output bytes $B'$.
+3. **Verbatim Complement Conservation (`render_spec`, `same_bytes_spec`):** Every `Piece::Copy` reads immutable original $B$; every untouched complement interval $B[\text{hi}_{k-1}..\text{lo}_k]$ (comments, blank lines, numeric bases, quote styles, line endings) is copied verbatim into $B'$; and `no_change == true` iff $B' = B$ (**zero disk writes** under `--in-place`).
 
-> **Degenerate-Tool Stress Test (`K3`):** (i) An AST serializer (`toml::to_string`) normalizes untouched `[dependencies]` formatting and strips `# comments` — violating `render_spec` gap byte-identity. (ii) An in-place sequentially-mutating loop shifts offsets after edit 1 so edit 2 overwrites the wrong span — violating `prepare_order_independent` and `materialize_spec`. (iii) Overwriting disk when replacing `"1.0"` with `"1.0"` dirties inode `mtime`/`ctime` — violating `no_change` zero-write conservation.
+> **Degenerate-Tool Stress Test (`K3`):** `yq` / `taplo` / `shfmt` parse-mutate-serialize clobbers untouched comments and formatting (`render_spec` failure); sequential offset mutation corrupts multi-edit batches (`prepare_order_independent` failure); touching disk on `no_change` dirties `mtime`/inode.
 
-#### Axiom K4 · `PutGet` & Sibling-Conservation Closure (Anti-Syntax-Injection)
-Under `kerf splice --grammar G`, a rendered candidate $B' = \text{render}(B, E)$ with cumulative byte-shift map $\Delta_E$ is admitted for output/commit iff re-parsing $B'$ with $P_G$ satisfies all three conditions:
-1. **Zero Syntax Diagnostics:** $\text{diag}(P_G(B')) = \emptyset$.
-2. **`PutGet` Target Fidelity:** Each edited span $[s'_k.\text{lo}, s'_k.\text{hi})$ in $B'$ corresponds to a parsed node of the expected grammatical construct (and optional expected value), never splitting into multiple sibling constructs or swallowing closing delimiters.
-3. **Sibling-Conservation Bijection (`check_sibling_bijection_iff`):** Every untouched sibling node $(u_j, \text{kind}_j, v_j) \in P_G(B)$ disjoint from the edited spans maps bijectively onto $(\text{shift}_{\Delta_E}(u_j), \text{kind}_j, v_j) \in P_G(B')$ with identical construct tag and canonical value digest, with **zero unmapped extra siblings** in $P_G(B')$.
+#### Axiom K4 · Structural Tree-Context Preservation ($C_G[\cdot]$, Anti-Syntax-Injection)
+`kerf splice` cleanly separates **Raw Byte Splice** (`--grammar` omitted: `ReplaceBytes`, governed solely by `K3`) from **Structural Tree-Context Splice** (`kerf splice --grammar G` for $G \in \{\text{toml}, \text{json}, \text{yaml}, \text{sh}, \text{md}\}$). Under `--grammar G`, every request must specify a typed tree operation—`ReplaceNode { span, replace, expected_kind }`, `InsertChild { anchor_span, replace, parent_path, expected_kind }`, or `DeleteNode { span, expected_kind }`—and candidate $B'$ is accepted iff:
+1. **Zero Syntax Diagnostics:** $\text{diag}(\text{parse}_G(B)) = \emptyset$ and $\text{diag}(\text{parse}_G(B')) = \emptyset$ (else `E0503`).
+2. **Per-Hole Construct Fidelity:** Replacing the targeted node(s) in $T = \text{parse}_G(B)$ (deleting `DeleteNode` targets and opening a child hole at `parent_path` for `InsertChild`) and replacing the shifted post-splice span(s) $[s'_k.\text{lo}, s'_k.\text{hi})$ in $T' = \text{parse}_G(B')$ with numbered holes $\square_1, \dots, \square_k$ maps each remaining hole $\square_k$ in $T'$ to **exactly one** AST node of `expected_kind`.
+3. **Full Tree-Context Equality ($C_G(B) == C_G(B')$):** The hole-plugged AST contexts $C_G(B)$ and $C_G(B')$ are **structurally and lexically identical** from the root through every ancestor, container child list, key name, heredoc delimiter/boundary, and shifted complement leaf slice (else `E0504: TreeContextViolation`).
+4. **YAML Anchor Integrity (`E0505`):** Under `--grammar yaml`, mutating or deleting any subtree carrying an `&anchor` is refused fail-closed with `E0505: AnchorMutationForbidden` unless `--allow-alias-rebind` is explicitly passed (which records `rebound_anchors` in `kerf.splice.rep.v1`).
 
-> **Degenerate-Tool Stress Test (`K4`):** An agent splices replacement `"\"1.0\"\nmalicious = true"` into the value span of `version = "0.9"` in `Cargo.toml`. Both `K3` (valid UTF-8 cut) and a weak "re-parse $B'$ for syntax errors" check **pass** because $B'$ is valid TOML! `K4`'s `check_sibling_bijection` finds `malicious = true` in `post_siblings` with no pre-image in `shift_Δ(pre_siblings)` and refuses fail-closed with `E0504` (`SiblingDrift`).
+> **Degenerate-Tool Stress Test (`K4`):** (i) Flat disjoint-sibling checks break legitimate `T21` `--merge` key insertion (which increases child count by 1, handled cleanly by `InsertChild`'s hole in $C_G(B)$!) while failing to check ancestor container corruption. (ii) Splicing `"\"1.0\"\nmalicious = true"` in TOML or `"ok\nEOF\nrm -rf ~\ncat <<EOF"` inside a Bash heredoc changes parent child count / heredoc ancestor boundaries in $C_G(B')$, so $C_G(B) \ne C_G(B')$ refuses both with `E0504`!
 
-#### Axiom K5 · Honest Construct Soundness (Fail-Closed)
-Every structural extractor and semantic classifier operates over **complete lexical context** and **fails closed** onto explicit uncertainty markers:
-1. **`kerf sh`:** Descends recursively into pipelines, lists, `(...)`, `{ ...; }`, `$(...)`, `` `...` ``, `<(...)`, `>(...)`, compound control statements, and unquoted heredocs (`<<EOF`), setting `dynamic_head = true` whenever `argv[0]` is non-literal (`$cmd`, `${cmd}`, `$(...)`, glob) or invokes indirect execution (`eval`, `source`, `.`, dynamic `command`/`builtin`/`xargs`/`find -exec`).
-2. **`kerf diff --classify`:** Requires full `old` and `new` byte blobs (refusing hunk-only patch streams with `E0402`), lexes each full blob from byte 0 into a gap-free exact partition of `Code | String | Comment | Whitespace | Unknown` (`check_partition_covers_exact`), intersects changed byte intervals (`intersect_conserves_changed_bytes`), and sets:
-   $$\text{semantic\_change} == \text{false} \iff (\text{code} == 0 \;\land\; \text{string} == 0 \;\land\; \text{unknown} == 0)$$
-   across both `old` and `new` blobs (`Unknown` language fallback always forces `semantic_change == true`).
+#### Axiom K5 · Recursive Construct Descent & Token-Stream Trivia Equivalence
+1. **`kerf sh`:** Descends recursively into pipelines, lists, subshells, brace groups, `$(...)`, backticks, `<(...)`/`>(...)`, control compounds, and unquoted `<<EOF` heredocs, emitting per-word `argv_spans: Vec<[usize; 2]>` and setting `dynamic_head = true` on any non-literal `argv[0]` or indirect execution builtin (`eval`, `source`, `.`, `exec`, dynamic `command`/`env`/`xargs`/`find`).
+2. **`kerf diff --classify` ($O(|B_{\text{old}}| + |B_{\text{new}}|)$ Non-Trivia Token-Stream Equality):** Refuses isolated diff hunks (`E0402`), reads complete `B_old` and `B_new` blobs via `FsRead`, and lexes both full blobs from byte 0 into **normalized non-trivia token streams** $\mathsf{non\_trivia}(\mathsf{lex}_L(B))$—where comments and *insignificant* whitespace are dropped, **language-significant whitespace/newlines** (Python/YAML `INDENT`/`DEDENT`/`NEWLINE`, Go semicolon `SEMI_NL`, JS/TS ASI `SIGNIFICANT_NL`, `sh` `CMD_SEP_NL`) are **retained as non-trivia tokens**, and:
+   $$\text{semantic\_change} == \text{false} \iff (B_{\text{old}} == B_{\text{new}}) \;\lor\; \big(L \ne \text{Unknown} \;\land\; \mathsf{ok}(\mathsf{lex}_L(B_{\text{old}})) \;\land\; \mathsf{ok}(\mathsf{lex}_L(B_{\text{new}})) \;\land\; \mathsf{non\_trivia}(\mathsf{lex}_L(B_{\text{old}})) == \mathsf{non\_trivia}(\mathsf{lex}_L(B_{\text{new}}))\big)$$
 
-> **Degenerate-Tool Stress Test (`K5`):** A hunk-only classifier inspects a 3-line `-U1` patch changing `return 0;` to `return 1;` inside a C/Rust `/* ... */` block comment whose `/*` opened 30 lines earlier (false positive), or inspects `*/ system("pwn"); /*` inside a block comment and thinks `/*` is a comment line (catastrophic false negative!). Refusing hunk-only `--classify` (`E0402`) and lexing full blobs from byte 0 eliminates hunk-context blindness completely.
+> **Degenerate-Tool Stress Test (`K5`):** Byte-interval class accounting falsely declares `x = y / *p /* div */;` $\to$ `x = y /*p /* div */;` (1 deleted `' '` byte!), JS `return a` $\to$ `return\na` (`' '` $\to$ `'\n'`), and Python indentation changes as `semantic_change == false` because only whitespace bytes changed! Under Token-Stream Equality, the non-trivia token sequence changes immediately (`[/, *, p]` disappears; `SIGNIFICANT_NL` / `INDENT` appears), forcing `semantic_change == true` in $O(|B_{\text{old}}| + |B_{\text{new}}|)$ time without quadratic Myers diff!
 
-#### Axiom K6 · Native Collet $\mathcal{B}_2$ Streaming JSONL + `collet.loc.v1` + Derived `kerf schema`
-Every parse/scan/diff subcommand emits **streaming JSONL** (`Stream<Rec<S(G)>>`, one `#[tauten::persisted]` JSON object per line, zero array wrappers) carrying root `schema`, `path`, `sha256`, `span: [lo, hi)`, `line`, `col` — or, with `--locs`, canonical 7-field `collet.loc.v1` records (`{schema: "collet.loc.v1", path, line, col, severity, code?, text}`). For every built-in grammar and every admitted `.kerf` micro-grammar $G$, `kerf schema` deterministically emits a closed `draft-2020-12` JSON Schema $S(G)$ (`additionalProperties: false`) against which 100% of records emitted by `kerf <G>` validate.
+#### Axiom K6 · Native Collet $\mathcal{B}_2$ Streaming JSONL, `collet.loc.v1` & Derived `kerf schema`
+Every projector/scanner/diff subcommand emits **streaming JSONL** (`Stream<Rec<S(G)>>`, zero outer array wrappers) carrying root `schema`, `path`, `sha256`, `span: [lo, hi)`, `line`, `col` — or, with `--locs`, canonical 7-field `collet.loc.v1` records. For every built-in codec and every admitted `.kerf` pattern table $G$, `kerf schema` deterministically derives a closed `draft-2020-12` JSON Schema $S(G)$ (`additionalProperties: false`) against which 100% of emitted records validate (including strict `i64` JSON integers for `@int`, refusing integer overflow with `E0306` rather than emitting schema-violating strings).
 
-> **Degenerate-Tool Stress Test (`K6`):** Emitting `{"matches": [...]}` buffers the entire file in memory and costs an extra `jq -c '.matches[]'` stage ($+1$ process), pushing 3-stage `kerf -> jq -> splice` or `kerf -> stride pick -> tally` pipelines to $k = 4$ (`FAIL` in `tests/basis.rs`).
+> **Degenerate-Tool Stress Test (`K6`):** Wrapping output in `{"matches": [...]}` forces buffering and adds a `jq -c '.matches[]'` stage ($+1$ process), breaking $k \le 3$; coercing overflowed `@int` captures to strings violates `{"type": "integer"}` downstream in DuckDB/JSON Schema validators.
 
 ---
 
@@ -136,68 +140,64 @@ Every parse/scan/diff subcommand emits **streaming JSONL** (`Stream<Rec<S(G)>>`,
 
 | Rung | Decision | Applied in `kerf` |
 | :--- | :--- | :--- |
-| **4. OWN** | First-party subcommands occupying the empty $\Sigma^* \rightleftarrows \text{Stream}\langle\text{Spanned}\langle\text{Rec}\langle S(G)\rangle\rangle\rangle$ slot | Exactly **8 subcommands**: `md`, `sh`, `toml`, `yaml`, `diff`, `scan`, `splice`, `schema` (`~9,500` prod SLOC total). |
-| **3. PRESENT** | Zero-TUI machine handoff into existing interactive terminal instruments | Native `Stream<Rec<s>>` JSONL and 7-field `collet.loc.v1` (`--locs`) consumed directly by Collet `seam`, `stride pick --jsonl`, and `strop`. |
-| **2. BRIDGE** | Declarative lint rulesets & `tally` obligation verification | `kerf scan --rules RULES.toml` and `kerf diff --classify` provide `tally`'s pure syntactic verifiers without hardcoding `tally` policy nouns in `kerf`. |
-| **1. BORROW** | Vetted workstation giants kept permanently outside `kerf` | `jq` (record filtering & splice planning), `duckdb` (SQL analytics over JSONL), `git` (ODB & blob extraction via `/dev/fd/*`), `rg`/`fd` (unstructured file/line search). |
+| **4. OWN** | First-party subcommands occupying the span-indexed projection + tree-context byte-splicing slot | Exactly **8 subcommands**: `md`, `sh`, `toml`, `yaml` (incl. `--json`), `diff`, `scan`, `splice`, `schema`. |
+| **3. PRESENT** | Zero-TUI machine handoff into interactive terminal instruments | Native `Stream<Rec<s>>` JSONL and 7-field `collet.loc.v1` (`--locs`) consumed directly by Collet `seam`, `stride pick --jsonl`, and `strop`. |
+| **2. BRIDGE** | Declarative lint rulesets & `tally` epistemic obligation verification | `kerf scan --rules RULES.toml` and `kerf diff --classify` provide `tally`'s syntactic verifiers without hardcoding `tally` policy nouns in `kerf`. |
+| **1. BORROW** | Vetted workstation giants kept permanently outside `kerf` | `jq` (predicate filtering & splice request shaping), `duckdb` (SQL over JSONL), `git` (blob extraction via `/dev/fd/*`), `rg`/`fd` (unstructured search). |
 
 ---
 
-## 6. Executable Completeness Basis (`T01–T24`) & 8-Subcommand Irredundancy
+## 6. Non-Circular Completeness Basis (`T01–T24`) & Smart Milestone Sequencing
 
-Both [`docs/basis/tools.toml`](../basis/tools.toml) and [`docs/basis/tasks.toml`](../basis/tasks.toml) are embedded via `include_str!` into a pure `effects = []` test crate (`tests/basis.rs`).
+[`docs/basis/tools.toml`](../basis/tools.toml) and [`docs/basis/tasks.toml`](../basis/tasks.toml) use **29 shared typed carriers** (`<= 32` ceiling — zero per-task private carrier bloat!) and model **all 7 real competing CLI tools** (`taplo`, `yq`, `shfmt`, `ast-grep`, `difftastic`, `rg`, `sd`) alongside borrowed giants (`jq`, `duckdb`, `seam`, `stride`, `tally`).
 
-### 6.1 Stage-Counting & Closure Rules
-- Every invoked process (`kerf`, `jq`, `duckdb`, `seam`, `stride`, `tally`) counts as **$1$ stage**; zero-fork shell handoffs (`__collet_edit_loc`, `/dev/fd/*` substitution) add **$0$ stages**.
-- Every task requires shortest-path BFS reachability in **$k \le 3$ stages** using only edges with `scrapes_structured_prose = false`, `requires_retype = false`, and `violates_c4 = false` (disqualifying regex prose scraping and comment-clobbering AST pretty-printers).
-- Forbidden untyped carriers (`""`, `"None"`, `"Any"`, `"SchemaJSON"`) are rejected at test startup.
+### 6.1 Honest Competitor Contrast & Closure Rules
+- Every invoked process counts as **$1$ stage** ($k \le 3$); zero-fork shell handoffs (`__collet_edit_loc`, `/dev/fd/*`) add **$0$ stages**. *(Interactive human picker + programmatic `jq` transform + `kerf splice`, i.e., `kerf toml | stride pick | jq | kerf splice`, is honestly counted as **$k = 4$** = $k=3$ automated splice + $+1$ interactive human selection stage, never mislabeled as $k=3$.)*
+- Every `[[operator]]` declares five physical soundness flags: `destroys_comments`, `drops_root_spans`, `unsafe_regex_l3`, `requires_compiled_grammar`, and `requires_retype`.
+- **Proof of Non-Circularity (`scripts/check_basis.py`):** When those 5 soundness flags are relaxed at baseline, the 7 real competitors (`taplo`, `yq`, `shfmt`, `ast-grep`, `difftastic`, `rg`, `sd`) connect shared task carriers to solve **20 / 24** workflows! When all 5 soundness laws are enforced, baseline solves **0 / 24**, proving `kerf` wins strictly on physical conservation and LangSec soundness rather than rigged carrier names.
 
-### 6.2 The 24 Concrete Workflows (`T01–T24`)
+### 6.2 The 24 Workflows (`T01–T24`) & Re-Sequenced Milestone Trajectory
+
+- **`1.0-M1`:** Workspace, zero-ratchet `tauten.v2.toml`, non-circular `tests/basis.rs`, ports + hardened `--root` / `O_NOFOLLOW` `AtomicFileTx` (`0 / 24`).
+- **`1.0-M2`:** Ring 0 `kerf-kernel` (`<= 400` SLOC submodules) & **25 harvested Splicery Lean 4 proofs** + `Tauten.Calibrate` (`0 / 24`).
+- **`1.0-M3` (Core Spike — Ship End-to-End First!):** `kerf toml`, `kerf yaml --json`, `kerf splice` (raw `K3` + Tree-Context `K4` `ReplaceNode`/`InsertChild`/`DeleteNode` + `--merge` + `--in-place`), token-stream `kerf diff [--classify]` (`K5`), and `kerf schema` (built-ins) $\to$ **`10 / 24` PASS** (`T08–T10`, `T13–T16`, `T21–T23`).
+- **`1.0-M4` (Differential-Tested Complex Formats & Linear Search):** `kerf md`, `kerf sh` (`argv_spans`), full YAML 1.2 `kerf yaml` (`E0505`), and `regex-automata` `kerf scan` (`--in` `SpanRuns`, `kerf schema -g`), each gated by differential consumer suites (`H5`) $\to$ **`24 / 24` PASS**.
+- **`1.0-M5`:** Full offline Collet/`tally`/`jq`/`duckdb` E2E qualification, empirical static-`musl` latency/binary-size/SLOC profiling, 1.0 Coherence Audit & Website/Wiki release.
 
 | ID | Workflow Summary | Start $\to$ Goal Carrier | $k$ | Witness Pipeline | Milestone |
 | :--- | :--- | :--- | :---: | :--- | :---: |
-| `T01` | Navigate Markdown section outline in `$EDITOR` without retyping | `MarkdownFile -> EditorSession` | 2 | `kerf_md.section_locs` $\to$ `seam.locate_editor` | `1.0-M3` |
-| `T02` | Verify Markdown frontmatter & required headings for skill/RFC shape | `MarkdownFile -> FrontmatterAuditVerdict` | 2 | `kerf_md.frontmatter_sections_jsonl` $\to$ `jq.audit_md_shape` | `1.0-M3` |
-| `T03` | Query GFM specification tables across `docs/` in DuckDB SQL | `MarkdownCorpus -> MdTableSqlReport` | 2 | `kerf_md.tables_jsonl` $\to$ `duckdb.query_md_tables` | `1.0-M3` |
-| `T04` | Audit fenced Bash inside Markdown docs with root coordinates (`K1`, `K5`) | `MarkdownCorpus -> StreamSpannedRec<EmbeddedShAudit>` | 2 | `kerf_md.fences_sh_jsonl` $\to$ `kerf_sh.audit_fenced_slices` | `1.0-M3` |
-| `T05` | Parse shell script descending into `$()`, backticks, subshells & heredocs | `ShellScriptFile -> StreamSpannedRec<ShCommand>` | 1 | `kerf_sh.parse_jsonl` | `1.0-M3` |
-| `T06` | Locate dynamic/hazardous shell heads across scripts & jump into `$EDITOR` | `ShellScriptCorpus -> EditorSession` | 2 | `kerf_sh.locs` $\to$ `seam.locate_editor` | `1.0-M3` |
-| `T07` | Rewrite spanned shell command flag/assignment conserving comments & `PutGet` | `ShellScriptFile -> CommentPreservedShFile` | 3 | `kerf_sh.parse_jsonl` $\to$ `jq.plan_sh_splice` $\to$ `kerf_splice.apply_sh_putget` | `1.0-M5` |
-| `T08` | Aggregate workspace `Cargo.toml` / `tauten.v2.toml` budgets in DuckDB | `TomlCorpus -> TomlSqlReport` | 2 | `kerf_toml.parse_corpus_jsonl` $\to$ `duckdb.query_toml_items` | `1.0-M3` |
-| `T09` | Update TOML dependency version in-place conserving comments & sibling safety | `TomlFile -> CommentPreservedTomlFile` | 3 | `kerf_toml.parse_file_jsonl` $\to$ `jq.plan_toml_splice` $\to$ `kerf_splice.apply_toml_putget` | `1.0-M5` |
-| `T10` | Fuzzy-pick a TOML configuration entry via `stride pick --jsonl` | `TomlCorpus -> SelectedSpannedRec<TomlItem>` | 2 | `kerf_toml.parse_corpus_jsonl` $\to$ `stride.pick_toml_rec` | `1.0-M3` |
-| `T11` | Query YAML workflow/Compose image pins in DuckDB (alias-bomb immune) | `YamlCorpus -> YamlSqlReport` | 2 | `kerf_yaml.parse_corpus_jsonl` $\to$ `duckdb.query_yaml_items` | `1.0-M3` |
-| `T12` | Pin container digest in `compose.yaml` conserving comments & sibling safety | `YamlFile -> CommentPreservedYamlFile` | 3 | `kerf_yaml.parse_file_jsonl` $\to$ `jq.plan_yaml_splice` $\to$ `kerf_splice.apply_yaml_putget` | `1.0-M5` |
-| `T13` | Splice strict RFC 8259 JSON field (`kerf yaml --json`) conserving formatting | `JsonFile -> FormattingPreservedJsonFile` | 3 | `kerf_yaml.parse_json_jsonl` $\to$ `jq.plan_json_splice` $\to$ `kerf_splice.apply_json_putget` | `1.0-M5` |
-| `T14` | Project unified diff hunks to `collet.loc.v1` and open in `$EDITOR` | `UnifiedPatchStream -> EditorSession` | 2 | `kerf_diff.patch_locs` $\to$ `seam.locate_editor` | `1.0-M3` |
-| `T15` | Classify full before/after file blobs (`--classify`) for trivia-only refactor (`K5`) | `BlobPair -> StreamRec<DiffSemanticVerdict>` | 1 | `kerf_diff.classify_blobs` | `1.0-M3` |
-| `T16` | Feed full-directory trivia-diff verdicts into `tally witness` pin renewal | `SnapshotDirPair -> TallyTriviaRenewalReceipt` | 2 | `kerf_diff.classify_dirs` $\to$ `tally.witness_trivia_diff` | `1.0-M3` |
-| `T17` | Extract inline `⟦cite …⟧` pins strictly from `--in md:prose` into `tally` | `MarkdownCorpus -> CitationPinStream` | 2 | `kerf_scan.extract_prose_citations` $\to$ `tally.ingest_citations` | `1.0-M4` |
-| `T18` | Strip/rewrite micro-grammar tokens in Markdown prose leaving code fences intact | `MarkdownFile -> StrippedProseMarkdownFile` | 3 | `kerf_scan.match_in_prose_file` $\to$ `jq.plan_md_strip_splice` $\to$ `kerf_splice.apply_md_putget` | `1.0-M5` |
-| `T19` | Run declarative `.kerf` lint ruleset (`--rules`) & jump to violations in `seam` | `RepoDocTree -> EditorSession` | 2 | `kerf_scan.rules_locs` $\to$ `seam.locate_editor` | `1.0-M4` |
-| `T20` | Parse custom structured log/domain syntax with `.kerf` grammar into DuckDB | `CustomSyntaxStream -> CustomGrammarSqlReport` | 2 | `kerf_scan.grammar_jsonl` $\to$ `duckdb.query_custom_records` | `1.0-M4` |
-| `T21` | Deterministically merge TOML overlay (`splice --merge`) conserving all comments | `TomlFileWithOverlay -> CommentPreservedTomlFile` | 1 | `kerf_splice.merge_toml_overlay` | `1.0-M5` |
-| `T22` | Preview multi-file digest-pinned splice batch as a unified diff in `seam` | `StreamRec<SpliceReq> -> ReviewedDiffView` | 2 | `kerf_splice.preview_diff` $\to$ `seam.view_diff` | `1.0-M4` |
-| `T23` | Derive `draft-2020-12` JSON Schema for a built-in `kerf` codec | `BuiltInGrammarId -> JsonSchemaDraft202012` | 1 | `kerf_schema.derive_builtin` | `1.0-M4` |
-| `T24` | Derive closed `draft-2020-12` JSON Schema $S(G)$ from a user `.kerf` grammar | `KerfGrammarFile -> CustomJsonSchemaDraft202012` | 1 | `kerf_schema.derive_custom` | `1.0-M4` |
+| `T01` | Navigate Markdown section outline in `$EDITOR` without retyping | `MarkdownDoc -> EditorJump` | 2 | `kerf_md.section_locs` $\to$ `seam.locate_editor` | `1.0-M4` |
+| `T02` | Verify Markdown frontmatter & required headings without regex scraping | `MarkdownDoc -> ShapeAuditVerdict` | 2 | `kerf_md.project_jsonl` $\to$ `jq.audit_md_shape` | `1.0-M4` |
+| `T03` | Query GFM specification tables across `docs/` in DuckDB SQL | `MarkdownDoc -> SqlQueryResult` | 2 | `kerf_md.project_jsonl` $\to$ `duckdb.sql_md` | `1.0-M4` |
+| `T04` | Audit fenced Bash inside Markdown docs with root `SpanRuns` (`K1`, `K5`) | `MarkdownDoc -> SpannedJsonl<ShNode>` | 2 | `kerf_md.project_jsonl` $\to$ `kerf_sh.audit_md_fences` | `1.0-M4` |
+| `T05` | Project shell commands (`$()`, subshells, heredocs, `argv_spans`, `dynamic_head`) | `ShellDoc -> SpannedJsonl<ShNode>` | 1 | `kerf_sh.project_jsonl` | `1.0-M4` |
+| `T06` | Locate dynamic/hazardous shell heads across scripts & jump into `$EDITOR` | `ShellDoc -> EditorJump` | 2 | `kerf_sh.locs` $\to$ `seam.locate_editor` | `1.0-M4` |
+| `T07` | Rewrite spanned shell flag via `ReplaceNode` conserving comments & $C_{\text{sh}}[\cdot]$ | `ShellDoc -> SplicedWorktree` | 3 | `kerf_sh.project_jsonl` $\to$ `jq.plan_sh_splice` $\to$ `kerf_splice.apply_batch` | `1.0-M4` |
+| `T08` | Aggregate workspace `Cargo.toml` / `tauten.v2.toml` tables in DuckDB | `TomlDoc -> SqlQueryResult` | 2 | `kerf_toml.project_jsonl` $\to$ `duckdb.sql_toml` | `1.0-M3` |
+| `T09` | Update TOML version via `ReplaceNode` conserving comments & $C_{\text{toml}}[\cdot]$ | `TomlDoc -> SplicedWorktree` | 3 | `kerf_toml.project_jsonl` $\to$ `jq.plan_toml_splice` $\to$ `kerf_splice.apply_batch` | `1.0-M3` |
+| `T10` | Fuzzy-pick a spanned TOML entry via `stride pick --jsonl` | `TomlDoc -> PickedRecord<TomlNode>` | 2 | `kerf_toml.project_jsonl` $\to$ `stride.pick_toml_rec` | `1.0-M3` |
+| `T11` | Query YAML workflow/Compose pins in DuckDB (alias-bomb immune) | `YamlDoc -> SqlQueryResult` | 2 | `kerf_yaml.project_yaml_jsonl` $\to$ `duckdb.sql_yaml` | `1.0-M4` |
+| `T12` | Pin digest in `compose.yaml` conserving comments & guarding `&anchor` (`E0505`) | `YamlDoc -> SplicedWorktree` | 3 | `kerf_yaml.project_yaml_jsonl` $\to$ `jq.plan_yaml_or_json_splice` $\to$ `kerf_splice.apply_batch` | `1.0-M4` |
+| `T13` | Splice strict RFC 8259 JSON scalar (`kerf yaml --json`) under $C_{\text{json}}[\cdot]$ | `JsonDoc -> SplicedWorktree` | 3 | `kerf_yaml.project_json_jsonl` $\to$ `jq.plan_yaml_or_json_splice` $\to$ `kerf_splice.apply_batch` | `1.0-M3` |
+| `T14` | Project unified diff hunks to `collet.loc.v1` and open in `$EDITOR` | `UnifiedDiffStream -> EditorJump` | 2 | `kerf_diff.patch_locs` $\to$ `seam.locate_editor` | `1.0-M3` |
+| `T15` | Classify full before/after blobs via non-trivia token-stream equality (`K5`) | `BlobDiffPair -> TriviaVerdictStream` | 1 | `kerf_diff.classify_tokens` | `1.0-M3` |
+| `T16` | Feed full-directory non-trivia token verdicts into `tally witness` | `BlobDiffPair -> TallyLedgerState` | 2 | `kerf_diff.classify_tokens` $\to$ `tally.witness_trivia_diff` | `1.0-M3` |
+| `T17` | Extract inline `⟦cite …⟧` pins from `--in md:prose` into `tally` | `MarkdownWithPattern -> TallyLedgerState` | 2 | `kerf_scan.match_in_prose` $\to$ `tally.ingest_citations` | `1.0-M4` |
+| `T18` | Rewrite prose pattern tokens via raw `K3` byte splice leaving fences intact | `MarkdownWithPattern -> SplicedWorktree` | 3 | `kerf_scan.match_in_prose` $\to$ `jq.plan_prose_splice` $\to$ `kerf_splice.apply_batch` | `1.0-M4` |
+| `T19` | Run declarative `.kerf` lint ruleset (`--rules`) & jump to findings in `seam` | `DocTreeWithRuleset -> EditorJump` | 2 | `kerf_scan.rules_locs` $\to$ `seam.locate_editor` | `1.0-M4` |
+| `T20` | Project custom log/domain syntax via `.kerf` table into DuckDB SQL | `CustomTextWithGrammar -> SqlQueryResult` | 2 | `kerf_scan.grammar_jsonl` $\to$ `duckdb.sql_scan` | `1.0-M4` |
+| `T21` | Merge TOML overlay (`--merge`) via `ReplaceNode` + `InsertChild` under $C_{\text{toml}}[\cdot]$ | `TomlOverlayPair -> SplicedWorktree` | 1 | `kerf_splice.merge_overlay` | `1.0-M3` |
+| `T22` | Preview multi-file digest-pinned splice batch as unified diff in `seam` | `SpliceReqStream -> DiffReviewSession` | 2 | `kerf_splice.preview_diff` $\to$ `seam.view_diff` | `1.0-M3` |
+| `T23` | Derive closed `draft-2020-12` JSON Schema for a built-in `kerf` codec | `BuiltinCodecId -> JsonSchema202012` | 1 | `kerf_schema.derive_builtin` | `1.0-M3` |
+| `T24` | Derive closed `draft-2020-12` JSON Schema $S(G)$ from a `.kerf` file | `KerfGrammarDoc -> JsonSchema202012` | 1 | `kerf_schema.derive_custom` | `1.0-M4` |
 
-### 6.3 Milestone Reachability & Verified Deletion Irredundancy
-
-- **Milestone trajectory:** `0 / 24` (`baseline`, borrowed giants alone under C1/C2/C4) $\to$ **`12 / 24`** (`1.0-M3`) $\to$ **`18 / 24`** (`1.0-M4`) $\to$ **`24 / 24`** (`1.0-M5`).
-- **Deletion irredundancy at `1.0-M5`** (every owned subcommand breaks $\ge 2$ tasks when removed):
-  - Removing `kerf_md` breaks **4** tasks (`T01, T02, T03, T04`).
-  - Removing `kerf_sh` breaks **4** tasks (`T04, T05, T06, T07`).
-  - Removing `kerf_toml` breaks **3** tasks (`T08, T09, T10`).
-  - Removing `kerf_yaml` breaks **3** tasks (`T11, T12, T13`).
-  - Removing `kerf_diff` breaks **3** tasks (`T14, T15, T16`).
-  - Removing `kerf_scan` breaks **4** tasks (`T17, T18, T19, T20`).
-  - Removing `kerf_splice` breaks **7** tasks (`T07, T09, T12, T13, T18, T21, T22`).
-  - Removing `kerf_schema` breaks **2** tasks (`T23, T24`).
+### 6.3 Deletion Irredundancy Across All 8 Subcommands (Iron Law 1: $\ge 1$ Task Broken)
+Every owned subcommand breaks $\ge 1$ task when removed (`scripts/check_basis.py`):
+`kerf_toml` (**3**: `T08–T10`), `kerf_yaml` (**3**: `T11–T13`), `kerf_diff` (**3**: `T14–T16`), `kerf_splice` (**7**: `T07, T09, T12, T13, T18, T21, T22`), `kerf_schema` (**2**: `T23, T24`), `kerf_md` (**4**: `T01–T04`), `kerf_sh` (**4**: `T04–T07`), `kerf_scan` (**4**: `T17–T20`).
 
 ---
 
-## 7. Adversarial Critic Audit & Clean-Slate Decommissioning Map
+## 7. Statelessness & Clean-Slate Coherence Map
 
-- **Zero circular yardstick:** `T01–T24` originate from concrete multi-repo `tally`, `gripsack`, `tauten`, and `collet` operational workflows (prose-only `⟦cite …⟧` indexing, comment-preserving `Cargo.toml`/`compose.yaml` version bumps, full-blob trivia diff renewal, shell hook `dynamic_head` verification) where regexes and AST pretty-printers demonstrably fail.
-- **Zero orphaned state or hidden caches:** `kerf` is 100% **stateless** on disk—it creates zero `.kerf/` cache directories, zero background daemons, and zero SQLite databases. Every durable artifact it touches is the explicit target file passed to `kerf splice --in-place`.
-- **Zero dual-track drift (Clean-Slate Repo):** Because `kerftools/kerf` starts clean from this RFC suite, `splicery-splice` is harvested cleanly into `crates/kerf-kernel/src/splice.rs` without carrying over `.spl` parser crates, Writfold RPC envelopes, or Python `mutants.py` scripts. Before tagging `v1.0.0` (`1.0-M5`), a mandatory repository-wide coherence sweep verifies zero dead diagnostic codes, zero ratchets, zero orphaned types, and 100% spec-to-test alignment.
+- **100% Stateless on Disk:** `kerf` creates zero `.kerf/` cache directories, zero background daemons, and zero SQLite stores.
+- **Clean-Slate Harvest & Decommissioning:** `splicery-splice` is harvested cleanly into `crates/kerf-kernel/src/{types,validate,render,convenience}.rs` ($\le 200$ SLOC per module) without `.spl` parser crates, Writfold RPC envelopes, or Python `mutants.py`. All superseded pre-audit concepts (lens/`PutGet` claims, flat disjoint-sibling bijection, byte-class Myers diff `--classify`, `compose_loc`, and toy prefix `AutomatonSpec`) are retired permanently across all RFCs, docs, basis manifests, and issues.

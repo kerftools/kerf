@@ -1,22 +1,26 @@
 # Kerf Completeness Basis B_kerf — External 24-Task Workflow Catalogue (T01-T24)
 # (RFC 1: 2026-12-31-model-and-completeness-basis.md).
 #
-# Embedded via include_str! in tests/basis.rs (effects = [], #![forbid(unsafe_code)]).
+# Consumed via include_str! in tests/basis.rs (effects = [], #![forbid(unsafe_code)]).
 #
-# Milestone progression:
-#   expected_baseline_pass : 0 / 24 (vetted Borrowed Giants alone under C1/C2/C4 closures)
-#   expected_m3_pass       : 12 / 24 (built-in O(n) read codecs: md, sh, toml, yaml, diff)
-#   expected_m4_pass       : 18 / 24 (+ .kerf scan, --in composition, schema, splice preview)
-#   expected_target_pass   : 24 / 24 (+ atomic --in-place PutGet/merge splice port at 1.0-M5)
+# Milestone progression (re-sequenced so Core Spike ships end-to-end in 1.0-M3!):
+#   expected_baseline_pass :  0 / 24 (under all 5 soundness/closure filters; real competitors
+#                                     taplo/yq/shfmt/ast-grep/difftastic/rg/sd reach 20/24
+#                                     when their documented soundness failure flags are relaxed!)
+#   expected_m3_pass       : 10 / 24 (Core Spike: kerf toml, kerf yaml --json, kerf splice K3+K4,
+#                                     token-stream kerf diff --classify K5, kerf schema built-ins)
+#   expected_m4_pass       : 24 / 24 (+ Differential-Tested kerf md, kerf sh, full kerf yaml,
+#                                     linear-time regex-automata kerf scan + --in, kerf schema -g)
+#   expected_target_pass   : 24 / 24 (1.0-M5 full offline E2E qualification with Collet/tally/jq/duckdb)
 
 [[task]]
 id = "T01"
 name = "Navigate Markdown section headings as collet.loc.v1 directly into $EDITOR without retyping"
-start_carrier = "MarkdownFile"
-goal_carrier = "EditorSession"
+start_carrier = "MarkdownDoc"
+goal_carrier = "EditorJump"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = true
+expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
 witness = ["kerf_md.section_locs", "seam.locate_editor"]
@@ -24,152 +28,152 @@ witness = ["kerf_md.section_locs", "seam.locate_editor"]
 [[task]]
 id = "T02"
 name = "Verify Markdown frontmatter & required section headings for skill/RFC shape without regex scraping"
-start_carrier = "MarkdownFile"
-goal_carrier = "FrontmatterAuditVerdict"
+start_carrier = "MarkdownDoc"
+goal_carrier = "ShapeAuditVerdict"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = true
+expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_md.frontmatter_sections_jsonl", "jq.audit_md_shape"]
+witness = ["kerf_md.project_jsonl", "jq.audit_md_shape"]
 
 [[task]]
 id = "T03"
-name = "Query GFM specification tables across a Markdown documentation tree using DuckDB SQL"
-start_carrier = "MarkdownCorpus"
-goal_carrier = "MdTableSqlReport"
+name = "Query GFM specification tables across Markdown docs using DuckDB SQL"
+start_carrier = "MarkdownDoc"
+goal_carrier = "SqlQueryResult"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = true
+expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_md.tables_jsonl", "duckdb.query_md_tables"]
+witness = ["kerf_md.project_jsonl", "duckdb.sql_md"]
 
 [[task]]
 id = "T04"
-name = "Audit fenced Bash snippets inside Markdown docs with root-buffer coordinates (K1) and dynamic_head soundness (K5)"
-start_carrier = "MarkdownCorpus"
-goal_carrier = "StreamSpannedRec<EmbeddedShAudit>"
+name = "Audit fenced Bash snippets inside Markdown docs with root coordinates and SpanRuns (K1, K5)"
+start_carrier = "MarkdownDoc"
+goal_carrier = "SpannedJsonl<ShNode>"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = true
+expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_md.fences_sh_jsonl", "kerf_sh.audit_fenced_slices"]
+witness = ["kerf_md.project_jsonl", "kerf_sh.audit_md_fences"]
 
 [[task]]
 id = "T05"
-name = "Parse shell script commands descending into $(), backticks, subshells, and heredocs with fail-closed dynamic_head"
-start_carrier = "ShellScriptFile"
-goal_carrier = "StreamSpannedRec<ShCommand>"
+name = "Project shell script commands descending into $(), backticks, subshells & heredocs with argv_spans and dynamic_head"
+start_carrier = "ShellDoc"
+goal_carrier = "SpannedJsonl<ShNode>"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = true
+expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_sh.parse_jsonl"]
+witness = ["kerf_sh.project_jsonl"]
 
 [[task]]
 id = "T06"
-name = "Locate dynamic or policy-flagged shell constructs across hook scripts in seam and jump to $EDITOR"
-start_carrier = "ShellScriptCorpus"
-goal_carrier = "EditorSession"
+name = "Locate dynamic or policy-flagged shell constructs across scripts in seam and jump to $EDITOR"
+start_carrier = "ShellDoc"
+goal_carrier = "EditorJump"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = true
+expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
 witness = ["kerf_sh.locs", "seam.locate_editor"]
 
 [[task]]
 id = "T07"
-name = "Rewrite a spanned shell command flag or assignment in-place while conserving comments, heredocs, and PutGet syntax"
-start_carrier = "ShellScriptFile"
-goal_carrier = "CommentPreservedShFile"
+name = "Rewrite a spanned shell word/flag via ReplaceNode conserving comments, heredoc boundaries & Tree-Context C_sh[.]"
+start_carrier = "ShellDoc"
+goal_carrier = "SplicedWorktree"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = false
-expected_m4_pass = false
+expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_sh.parse_jsonl", "jq.plan_sh_splice", "kerf_splice.apply_sh_putget"]
+witness = ["kerf_sh.project_jsonl", "jq.plan_sh_splice", "kerf_splice.apply_batch"]
 
 [[task]]
 id = "T08"
 name = "Aggregate workspace Cargo.toml and tauten.v2.toml dependency/effect tables in DuckDB SQL"
-start_carrier = "TomlCorpus"
-goal_carrier = "TomlSqlReport"
+start_carrier = "TomlDoc"
+goal_carrier = "SqlQueryResult"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = true
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_toml.parse_corpus_jsonl", "duckdb.query_toml_items"]
+witness = ["kerf_toml.project_jsonl", "duckdb.sql_toml"]
 
 [[task]]
 id = "T09"
-name = "Update a pinned TOML version in-place conserving 100% of comments and blank lines with PutGet sibling-injection refusal"
-start_carrier = "TomlFile"
-goal_carrier = "CommentPreservedTomlFile"
+name = "Update a pinned TOML version via ReplaceNode conserving 100% of comments with Tree-Context C_toml[.] anti-injection"
+start_carrier = "TomlDoc"
+goal_carrier = "SplicedWorktree"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = false
-expected_m4_pass = false
+expected_m3_pass = true
+expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_toml.parse_file_jsonl", "jq.plan_toml_splice", "kerf_splice.apply_toml_putget"]
+witness = ["kerf_toml.project_jsonl", "jq.plan_toml_splice", "kerf_splice.apply_batch"]
 
 [[task]]
 id = "T10"
 name = "Fuzzy-pick a spanned TOML configuration entry via Collet stride pick preserving its original JSONL record"
-start_carrier = "TomlCorpus"
-goal_carrier = "SelectedSpannedRec<TomlItem>"
+start_carrier = "TomlDoc"
+goal_carrier = "PickedRecord<TomlNode>"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = true
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_toml.parse_corpus_jsonl", "stride.pick_toml_rec"]
+witness = ["kerf_toml.project_jsonl", "stride.pick_toml_rec"]
 
 [[task]]
 id = "T11"
 name = "Query container digests and workflow matrix pins across YAML manifests in DuckDB without alias-expansion blowup"
-start_carrier = "YamlCorpus"
-goal_carrier = "YamlSqlReport"
+start_carrier = "YamlDoc"
+goal_carrier = "SqlQueryResult"
+max_k = 3
+expected_baseline_pass = false
+expected_m3_pass = false
+expected_m4_pass = true
+expected_target_pass = true
+witness = ["kerf_yaml.project_yaml_jsonl", "duckdb.sql_yaml"]
+
+[[task]]
+id = "T12"
+name = "Pin an image digest in compose.yaml via ReplaceNode conserving comments & refusing silent &anchor mutation (E0505)"
+start_carrier = "YamlDoc"
+goal_carrier = "SplicedWorktree"
+max_k = 3
+expected_baseline_pass = false
+expected_m3_pass = false
+expected_m4_pass = true
+expected_target_pass = true
+witness = ["kerf_yaml.project_yaml_jsonl", "jq.plan_yaml_or_json_splice", "kerf_splice.apply_batch"]
+
+[[task]]
+id = "T13"
+name = "Splice a scalar inside strict RFC 8259 JSON (kerf yaml --json) conserving key order, indentation & Tree-Context C_json[.]"
+start_carrier = "JsonDoc"
+goal_carrier = "SplicedWorktree"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = true
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_yaml.parse_corpus_jsonl", "duckdb.query_yaml_items"]
-
-[[task]]
-id = "T12"
-name = "Pin an immutable image digest in compose.yaml in-place conserving comments, anchors, and sibling nodes"
-start_carrier = "YamlFile"
-goal_carrier = "CommentPreservedYamlFile"
-max_k = 3
-expected_baseline_pass = false
-expected_m3_pass = false
-expected_m4_pass = false
-expected_target_pass = true
-witness = ["kerf_yaml.parse_file_jsonl", "jq.plan_yaml_splice", "kerf_splice.apply_yaml_putget"]
-
-[[task]]
-id = "T13"
-name = "Splice a scalar field inside a strict RFC 8259 JSON config (kerf yaml --json) conserving key order and indentation"
-start_carrier = "JsonFile"
-goal_carrier = "FormattingPreservedJsonFile"
-max_k = 3
-expected_baseline_pass = false
-expected_m3_pass = false
-expected_m4_pass = false
-expected_target_pass = true
-witness = ["kerf_yaml.parse_json_jsonl", "jq.plan_json_splice", "kerf_splice.apply_json_putget"]
+witness = ["kerf_yaml.project_json_jsonl", "jq.plan_yaml_or_json_splice", "kerf_splice.apply_batch"]
 
 [[task]]
 id = "T14"
 name = "Project unified diff hunks into collet.loc.v1 target locations and open directly in $EDITOR via seam"
-start_carrier = "UnifiedPatchStream"
-goal_carrier = "EditorSession"
+start_carrier = "UnifiedDiffStream"
+goal_carrier = "EditorJump"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = true
@@ -179,57 +183,57 @@ witness = ["kerf_diff.patch_locs", "seam.locate_editor"]
 
 [[task]]
 id = "T15"
-name = "Classify full before/after file blobs (--old/--new --classify) to prove a refactor touches zero code/string tokens (K5)"
-start_carrier = "BlobPair"
-goal_carrier = "StreamRec<DiffSemanticVerdict>"
+name = "Classify full before/after blobs (--old/--new --classify) via linear-time non-trivia token-stream equality (K5)"
+start_carrier = "BlobDiffPair"
+goal_carrier = "TriviaVerdictStream"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = true
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_diff.classify_blobs"]
+witness = ["kerf_diff.classify_tokens"]
 
 [[task]]
 id = "T16"
-name = "Feed full-snapshot directory diff trivia verdicts into tally witness for fast-path non-semantic renewal"
-start_carrier = "SnapshotDirPair"
-goal_carrier = "TallyTriviaRenewalReceipt"
+name = "Feed full-snapshot directory non-trivia token-stream verdicts into tally witness for fast-path pin renewal"
+start_carrier = "BlobDiffPair"
+goal_carrier = "TallyLedgerState"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = true
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_diff.classify_dirs", "tally.witness_trivia_diff"]
+witness = ["kerf_diff.classify_tokens", "tally.witness_trivia_diff"]
 
 [[task]]
 id = "T17"
 name = "Extract inline citation markers strictly from Markdown prose (--in md:prose) with root coordinates into tally"
-start_carrier = "MarkdownCorpus"
-goal_carrier = "CitationPinStream"
+start_carrier = "MarkdownWithPattern"
+goal_carrier = "TallyLedgerState"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_scan.extract_prose_citations", "tally.ingest_citations"]
+witness = ["kerf_scan.match_in_prose", "tally.ingest_citations"]
 
 [[task]]
 id = "T18"
-name = "Strip or rewrite custom micro-grammar markers inside Markdown prose in-place while leaving fenced code untouched"
-start_carrier = "MarkdownFile"
-goal_carrier = "StrippedProseMarkdownFile"
+name = "Strip or rewrite custom pattern matches inside contiguous Markdown prose via raw K3 byte splice leaving fences intact"
+start_carrier = "MarkdownWithPattern"
+goal_carrier = "SplicedWorktree"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = false
-expected_m4_pass = false
+expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_scan.match_in_prose_file", "jq.plan_md_strip_splice", "kerf_splice.apply_md_putget"]
+witness = ["kerf_scan.match_in_prose", "jq.plan_prose_splice", "kerf_splice.apply_batch"]
 
 [[task]]
 id = "T19"
-name = "Execute a declarative O(|G|*|B|) .kerf lint ruleset across prose and code fences and jump to violations in seam"
-start_carrier = "RepoDocTree"
-goal_carrier = "EditorSession"
+name = "Execute a declarative linear-time .kerf lint ruleset across prose and code fences and jump to violations in seam"
+start_carrier = "DocTreeWithRuleset"
+goal_carrier = "EditorJump"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = false
@@ -239,57 +243,57 @@ witness = ["kerf_scan.rules_locs", "seam.locate_editor"]
 
 [[task]]
 id = "T20"
-name = "Scan domain log/record files with a user-authored .kerf micro-grammar and run SQL analytics in DuckDB"
-start_carrier = "CustomSyntaxStream"
-goal_carrier = "CustomGrammarSqlReport"
+name = "Scan domain log/record files with a declarative .kerf pattern-binding table and run SQL analytics in DuckDB"
+start_carrier = "CustomTextWithGrammar"
+goal_carrier = "SqlQueryResult"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = false
 expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_scan.grammar_jsonl", "duckdb.query_custom_records"]
+witness = ["kerf_scan.grammar_jsonl", "duckdb.sql_scan"]
 
 [[task]]
 id = "T21"
-name = "Deterministically merge a TOML overlay into a user-commented config file (kerf splice --merge) preserving all comments"
-start_carrier = "TomlFileWithOverlay"
-goal_carrier = "CommentPreservedTomlFile"
+name = "Merge a TOML overlay into a commented config (kerf splice --merge) via ReplaceNode + InsertChild under Tree-Context C_toml[.]"
+start_carrier = "TomlOverlayPair"
+goal_carrier = "SplicedWorktree"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = false
-expected_m4_pass = false
+expected_m3_pass = true
+expected_m4_pass = true
 expected_target_pass = true
-witness = ["kerf_splice.merge_toml_overlay"]
+witness = ["kerf_splice.merge_overlay"]
 
 [[task]]
 id = "T22"
-name = "Preview a parallel digest-verified byte-splice batch as a unified diff in Collet seam without touching disk"
-start_carrier = "StreamRec<SpliceReq>"
-goal_carrier = "ReviewedDiffView"
+name = "Preview a multi-file digest-pinned byte-splice batch as a unified diff in Collet seam without touching disk"
+start_carrier = "SpliceReqStream"
+goal_carrier = "DiffReviewSession"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = false
+expected_m3_pass = true
 expected_m4_pass = true
 expected_target_pass = true
 witness = ["kerf_splice.preview_diff", "seam.view_diff"]
 
 [[task]]
 id = "T23"
-name = "Derive the draft-2020-12 JSON Schema for a built-in kerf codec to lock downstream pipe consumers"
-start_carrier = "BuiltInGrammarId"
-goal_carrier = "JsonSchemaDraft202012"
+name = "Derive the closed draft-2020-12 JSON Schema for a built-in kerf codec to lock downstream pipe consumers"
+start_carrier = "BuiltinCodecId"
+goal_carrier = "JsonSchema202012"
 max_k = 3
 expected_baseline_pass = false
-expected_m3_pass = false
+expected_m3_pass = true
 expected_m4_pass = true
 expected_target_pass = true
 witness = ["kerf_schema.derive_builtin"]
 
 [[task]]
 id = "T24"
-name = "Derive the closed draft-2020-12 JSON Schema S(G) directly from a user-authored .kerf micro-grammar (K6)"
-start_carrier = "KerfGrammarFile"
-goal_carrier = "CustomJsonSchemaDraft202012"
+name = "Derive the closed draft-2020-12 JSON Schema S(G) directly from a declarative .kerf pattern-binding file (K6)"
+start_carrier = "KerfGrammarDoc"
+goal_carrier = "JsonSchema202012"
 max_k = 3
 expected_baseline_pass = false
 expected_m3_pass = false
