@@ -181,7 +181,13 @@ Every built-in format codec is gated in CI (`tests/differential_*.rs`, dev-only 
 4. **`kerf sh` vs `bash -n` & `shfmt -tojson` (in Docker `test` image):** command word boundaries (`argv_spans`), heredoc termination (`<<EOF` vs `<<-EOF` vs `<<'EOF'`), nested `$(...)`, and post-splice AST context parity.
 5. **`kerf yaml` vs `saphyr` & official YAML 1.2 Test Suite:** block/flow scalar & mapping boundaries, multi-doc `---`/`...`, and `&anchor`/`*alias` preservation.
 
-### 5.4 Explicit Non-Overlap Exclusions (Why No TLA+/TLC, Alloy, or Loom)
+### 5.4 Alloy 6 Executable Relational Specification (`models/relational/KerfSpliceContext.als`)
+Before and alongside Rust implementation, [`models/relational/KerfSpliceContext.als`](../../models/relational/KerfSpliceContext.als) formalizes `kerf`'s three relational/graph boundaries for automated SAT counterexample search (Alloy 6.2.0 `sat4j`):
+1. **Structural Tree-Context Equality $C_G(B) == C_G(B')$ (`K4`):** Verifies `TreeContextBlocksSiblingHeredocAndAnchorAttacks` (`UNSAT`) across `ReplaceNode`, `InsertChild`, and `DeleteNode`, proving hole-plugged context isomorphism blocks injected sibling keys, preserves enclosing heredoc delimiters, and prevents silent YAML `&anchor` rebinding (`E0505`).
+2. **Non-Trivia Token-Stream Equality (`K5`):** Verifies `TokenStreamEqualitySoundOnTokenFusionAndAsi` (`UNSAT`), proving order-preserving bijection over `CodeOrString + SignificantNlOrIndent` prevents token-count/lexeme loss on `/ *p` $\to$ `/*p` and JS/Go ASI newlines.
+3. **Hardened `--root` + Component-Wise `O_NOFOLLOW` Traversal (`K3` / `H1`):** Verifies `HardenedWalkNeverEscapesRootOrFollowsSymlink` (`UNSAT`), proving component-by-component `O_NOFOLLOW | O_DIRECTORY` resolution from `root_fd` never touches a symlink or escapes `--root`.
+4. **Calibration Probes & Negative-Control Mutants:** Calibrated by 2 non-vacuity probes (`ProbeValidReplaceInsertAndDelete`, `ProbeValidTriviaClassificationAndRootWalk` — both `SAT`) and **3 deliberate `Mutant_*` negative controls** (`Mutant_OmittingAnchorGuardAllowsSilentAliasRebind`, `Mutant_ByteClassWhitespaceDeletionPreservesCodeTokens`, `Mutant_LeafOnlyNoFollowStaysInsideRoot` — all 3 `SAT` with concrete counterexample witnesses!).
+
+### 5.5 Explicit Non-Overlap Exclusions (Why No TLA+/TLC or Loom)
 - **No TLA+ / TLC:** `kerf` has zero background daemons and zero cross-process lock protocols (`AtomicFileTx` single-file power-loss durability is verified via `#[tauten::must_finish]` + `MemFs::explore_cuts`).
-- **No Alloy 6:** `kerf` is stateless on disk with zero relational tables (`tally` and `duckdb` own graph/SQL queries).
 - **No Loom:** `kerf` is single-threaded deterministic streaming with `#![forbid(unsafe_code)]` and zero lock-free `Atomic*` CAS loops.

@@ -10,7 +10,7 @@ This directory holds the accepted design contracts for **`kerf`** (currently in 
 - Every RFC that adds or alters a CLI subcommand, flag, persisted wire record, or Ring-0 calculus **must**:
   1. Name the specific task(s) in [`docs/basis/tasks.toml`](../basis/tasks.toml) (`T01–T24`) that it moves from `FAIL` $\to$ `PASS` at $k \le 3$ under the basis soundness filters (`!destroys_comments && !drops_root_spans && !unsafe_regex_l3 && !requires_compiled_grammar && !requires_retype`).
   2. Pass the **deletion-irredundancy gate** (`scripts/check_basis.py` and `tests/basis.rs`: removing any owned `kerf_*` subcommand breaks $\ge 1$ task across `T01–T24`).
-  3. Specify its authoritative non-overlapping formal verification boundary (Tauten v2.11, Lean 4 + `Tauten.Calibrate`, surgical `#[cfg(kani)]` + `libFuzzer`, differential consumer conformance `H5`, or `MemFs` crash-cut conformance) alongside a **Degenerate-Tool Stress Test** and **Decommissioning & Coherence Map**.
+  3. Specify its authoritative non-overlapping formal verification boundary (Tauten v2.11, Lean 4 + `Tauten.Calibrate`, Alloy 6 relational SAT checking, surgical `#[cfg(kani)]` + `libFuzzer`, differential consumer conformance `H5`, or `MemFs` crash-cut conformance) alongside a **Degenerate-Tool Stress Test** and **Decommissioning & Coherence Map**.
 
 ---
 
