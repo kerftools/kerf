@@ -105,7 +105,7 @@ Every failure class has **one** authoritative verifier — zero speculative Lean
 | :--- | :--- | :--- |
 | Decision brief | [docs/decision-brief.md](docs/decision-brief.md) | Draft, awaiting the owner |
 | Inventory | [docs/world-inventory.md](docs/world-inventory.md) | Snapshot of the design at `47b3dd4`; not maintained |
-| World charter | [docs/world-charter.md](docs/world-charter.md) | Draft, awaiting the owner |
+| World charter | [docs/world-charter.md](docs/world-charter.md) | Accepted by the owner on 1 January 2027, as proposed |
 | Seam ledger | `docs/family/seam-ledger.md` in the tally repository | Shared by tally, haft and kerf |
 
 - **Never** record a proposal as the owner's answer.

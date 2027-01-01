@@ -99,7 +99,7 @@ kerf sh --locs scripts/*.sh | seam --locate=nul | __collet_edit_loc
 
 - [AGENTS.md](AGENTS.md) — Five Iron Laws, 4-ring authority & complexity rules, Charon/Aeneas coding discipline, and verification boundaries.
 - [RFC Registry](docs/rfcs/README.md) — The 4 accepted clean-slate RFCs governing Kerf 1.0.
-- [Decision brief](docs/decision-brief.md) and [world charter](docs/world-charter.md) — Drafts awaiting the owner, with the [design inventory](docs/world-inventory.md) they cite.
+- [Decision brief](docs/decision-brief.md) and [world charter](docs/world-charter.md) — The brief is a draft awaiting the owner; the charter was accepted by the owner on 1 January 2027, as proposed. See also the [design inventory](docs/world-inventory.md) they cite.
 - [The Living Model](docs/model/README.md) — Physical substrates, adversaries, Host Assumptions `H1–H5`, Axioms `K1–K6`, Verification Boundaries, Non-Circular Basis, and Architecture.
 - [Executable Basis Manifests](docs/basis/) — Declarative `tools.toml` and `tasks.toml` (`T01–T24`) verified by `python3 scripts/check_basis.py`.
 
