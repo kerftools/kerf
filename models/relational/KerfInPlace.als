@@ -3,9 +3,10 @@
  *
  * Normative text: docs/rfcs/2026-12-31-cli-collet-interop-and-splice-port.md (RFC 4) sections 4.1
  *                 and 4.2; docs/rfcs/2026-12-31-model-and-completeness-basis.md (RFC 1), H1, H2.
- * Objectives:     docs/world-charter.md. Each assert names the row it serves. The charter is a
- *                 draft and nothing in it is answered, so every such link is provisional. D2 and
- *                 D3 are contested: the asserts show what each option would give and choose none.
+ * Objectives:     docs/world-charter.md, accepted as proposed on 1 January 2027. Each assert names
+ *                 the row it serves. D2 and D3 are contested, so they stay open and every link is
+ *                 `provisional`: the proposed D2(b) and D3(a) are in force until the owner answers.
+ *                 The asserts also show what the other options of D2 would give.
  *                 They are not the signed objective checks of the project flow (the charter plans
  *                 O1's for TLA+).
  * Run with:       models/relational/calibrate.py

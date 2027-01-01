@@ -182,7 +182,7 @@ Every built-in format codec is gated in CI (`tests/differential_*.rs`, dev-only 
 5. **`kerf yaml` vs `saphyr` & official YAML 1.2 Test Suite:** block/flow scalar & mapping boundaries, multi-doc `---`/`...`, and `&anchor`/`*alias` preservation.
 
 ### 5.4 Alloy 6 Models of the Design (`models/relational/`)
-Two bounded models check the design, not code. What each one covers, assumes and leaves out is in its header; each assert names the row of the draft world charter that it serves.
+Two bounded models check the design, not code. What each one covers, assumes and leaves out is in its header; each assert names the row of the world charter that it serves, provisionally while rows D2 to D4 are open.
 1. **`KerfInPlace.als` (charter `O1`; RFC 4 §4.2):** `splice --in-place` while a second and a third Kerf, editors, programs that save by rename, and crashes act on the same paths. It models the protocol as RFC 4 states it, and a variant with a second look at the path after the lock, which no RFC has. As written, a second Kerf can discard the first one's result (`Limit_AsWritten_SecondKerfDiscardsTheFirstResult`).
 2. **`KerfEditSets.als` (charter `O2`; §3 items 7 to 9 and 18):** one edit set gives one result, or a refusal, in any order of arrival.
 3. **Calibration:** `models/relational/calibrate.py` runs every command, the planted faults of `mutants.json`, and the alloy-referee of tauten.
