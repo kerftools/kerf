@@ -39,7 +39,7 @@ COMMAND = re.compile(r"^(check|run)\s+(\w+)(.*?)(?=^(?:check|run|assert|pred|fun
 EXPECT = re.compile(r"\bexpect\s+([01])\s*\Z")
 
 DEEP = {
-    "KerfInPlace": "3 but 2 Path, 5 File, 12..12 steps",
+    "KerfInPlace": "3 but 2 Path, 5 File, 14..14 steps",
     "KerfEditSets": "6 but 5 Edit, 2 Arrival",
 }
 

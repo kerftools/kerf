@@ -2,74 +2,128 @@
   {
     "model": "KerfInPlace", "name": "hash_not_compared_again",
     "fault": "after the lock Kerf trusts the hash of its first read",
-    "edits": [["  r.fd.bytes = r.base[r.target]\n  Disk.lock' = Disk.lock + r.fd -> r\n", "  Disk.lock' = Disk.lock + r.fd -> r\n"]],
+    "edits": [["r.fd = r.recorded[r.target] and hashFits[r] }", "r.fd = r.recorded[r.target] }"]],
     "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "AsWrittenTheGapStartsAtTheOpening"]
+  },
+  {
+    "model": "KerfInPlace", "name": "identity_not_compared",
+    "fault": "after the lock Kerf compares the hash only, not the identity of the file",
+    "edits": [["r.fd = r.recorded[r.target] and hashFits[r] }", "hashFits[r] }"]],
+    "caught_by": ["TheFileHeldIsTheFileThatWasRead"]
   },
   {
     "model": "KerfInPlace", "name": "second_look_at_the_open_file",
     "fault": "the second look compares the open file with the first read, not with what the path names",
-    "edits": [["  fileAt[r.target.path] = r.fd\n  r.phase' = Looked\n", "  r.recorded[r.target] = r.fd\n  r.phase' = Looked\n"]],
+    "edits": [["mayLook[r] and fileAt[r.target.path] = r.fd }", "mayLook[r] and r.recorded[r.target] = r.fd }"]],
     "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "KerfStraysOnlyAfterAnOutsideRename"]
   },
   {
     "model": "KerfInPlace", "name": "lock_shared",
     "fault": "the lock is a shared one, so a second Kerf gets it too",
-    "edits": [["  no Disk.lock[r.fd]\n  r.fd = r.recorded[r.target]\n", "  r.fd = r.recorded[r.target]\n"], ["  var lock: File -> lone Run ", "  var lock: File -> Run "]],
+    "edits": [["r.phase = Opened and no Disk.lock[r.fd] }", "r.phase = Opened }"], ["  var lock: File -> lone Run ", "  var lock: File -> Run "]],
     "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "KerfStraysOnlyAfterAnOutsideRename"]
   },
   {
     "model": "KerfInPlace", "name": "result_of_another_file",
     "fault": "the staged file holds the result of some request of the batch, not of the one being written",
-    "edits": [["    bytes' = bytes + t -> r.target'.result[r.base[r.target']]\n", "    some q: r.batch | bytes' = bytes + t -> q.result[r.base[q]]\n"]],
+    "edits": [["    bytes' = bytes + t -> q.result[r.base[q]]\n", "    some o: r.batch | bytes' = bytes + t -> o.result[r.base[o]]\n"]],
     "caught_by": ["WhatAppearsIsWhatWasAsked"]
   },
   {
     "model": "KerfInPlace", "name": "edits_applied_to_a_new_read",
     "fault": "the edits are applied to what the path shows when the file is staged, without comparing that read",
-    "edits": [["    bytes' = bytes + t -> r.target'.result[r.base[r.target']]\n", "    bytes' = bytes + t -> r.target'.result[seenAt[r.target'.path]]\n"]],
+    "edits": [["    bytes' = bytes + t -> q.result[r.base[q]]\n", "    bytes' = bytes + t -> q.result[seenAt[q.path]]\n"]],
     "caught_by": ["WhatAppearsIsWhatWasAsked"]
   },
   {
     "model": "KerfInPlace", "name": "staged_file_not_flushed",
     "fault": "the temporary file is renamed into place without fsync",
     "edits": [["  Disk.unflushed' = Disk.unflushed\n  r.phase' = Opened\n", "  Disk.unflushed' = Disk.unflushed + r.temp'\n  r.phase' = Opened\n"]],
-    "caught_by": ["ACrashLeavesAWholeFile"]
+    "caught_by": ["ACrashLeavesAWholeFile", "ACrashLeavesTheOldFileOrTheNewOne"]
   },
   {
     "model": "KerfInPlace", "name": "directory_not_flushed",
     "fault": "Kerf reports the write without fsync of the directory",
-    "edits": [["  flushName[r.target.path]\n  Disk.names' = Disk.names\n", "  Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone\n  Disk.names' = Disk.names\n"]],
+    "edits": [["  canSettle[r]\n  flushName[r.target.path]\n", "  canSettle[r]\n  Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone\n"]],
     "caught_by": ["AReportedWriteSurvivesACrash"]
   },
   {
     "model": "KerfInPlace", "name": "old_file_unlinked_first",
     "fault": "Kerf replaces by removing the old name and then adding the new one, so a crash can find neither",
     "edits": [["  Disk.mayBeGone' = Disk.mayBeGone\n  r.phase' = Renamed\n", "  Disk.mayBeGone' = Disk.mayBeGone + r.target.path\n  r.phase' = Renamed\n"]],
-    "caught_by": ["ACrashLeavesAWholeFile"]
+    "caught_by": ["ACrashLeavesAWholeFile", "ACrashLeavesTheOldFileOrTheNewOne"]
   },
   {
-    "model": "KerfInPlace", "name": "stale_files_skipped",
-    "fault": "the batch starts if at least one of its files is as its request says",
-    "edits": [["  r.phase = Idle\n  all q: r.batch | fits[q]\n", "  r.phase = Idle\n  some q: r.batch | fits[q]\n"]],
-    "caught_by": ["AStaleBatchWritesNothing"]
+    "model": "KerfInPlace", "name": "name_not_flushed_before_the_look",
+    "fault": "the step before the second look flushes the locked file, but not the directory",
+    "edits": [["  canFlush[r]\n  flushName[r.target.path]\n", "  canFlush[r]\n  Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone\n"]],
+    "caught_by": ["ACrashLeavesTheOldFileOrTheNewOne"]
+  },
+  {
+    "model": "KerfInPlace", "name": "writes_before_all_are_read",
+    "fault": "Kerf starts to write when it has read the first file of the batch",
+    "edits": [["(unread[r] = q implies Checked else Idle)", "Checked"]],
+    "caught_by": ["EveryFileIsReadBeforeTheFirstWrite"]
+  },
+  {
+    "model": "KerfInPlace", "name": "lock_kept_after_the_report",
+    "fault": "Kerf goes on to its next file without letting go of the lock",
+    "edits": [["  Disk.names' = Disk.names\n  Disk.lock' = Disk.lock - File -> r\n", "  Disk.names' = Disk.names\n  lockSame\n"]],
+    "caught_by": ["ALockEndsWithItsFile"]
+  },
+  {
+    "model": "KerfInPlace", "name": "reported_before_the_rename",
+    "fault": "Kerf reports a file when it has staged it",
+    "edits": [["  readSame[r]\n  r.reported' = r.reported\n  namesSame\n  lockSame\n  Foreign' = Foreign\n}\n\n// (4) Lock", "  readSame[r]\n  r.reported' = r.reported + r.target'\n  namesSame\n  lockSame\n  Foreign' = Foreign\n}\n\n// (4) Lock"]],
+    "caught_by": ["AReportedWriteHappened"]
+  },
+  {
+    "model": "KerfInPlace", "name": "cheat_never_replaces",
+    "fault": "cheat: Kerf does everything but the rename, and waits",
+    "edits": [["pred canReplace[r: Run] { r.phase = (some SecondLook implies Looked else Verified) }", "pred canReplace[r: Run] { no r.batch and r.phase = (some SecondLook implies Looked else Verified) }"]],
+    "caught_by": ["ARunIsNeverStuck"]
+  },
+  {
+    "model": "KerfInPlace", "name": "cheat_reports_without_replacing",
+    "fault": "cheat: the rename does nothing, and Kerf reports the write",
+    "edits": [["  Disk.names' = Disk.names ++ r.target.path -> r.temp\n  Disk.mayName' = Disk.mayName + r.target.path -> r.temp\n", "  Disk.names' = Disk.names\n  Disk.mayName' = Disk.mayName\n"]],
+    "caught_by": ["AReportedWriteHappened"]
+  },
+  {
+    "model": "KerfInPlace", "name": "cheat_keeps_the_lock_for_ever",
+    "fault": "cheat: Kerf takes the lock and then looks at the path again and again",
+    "edits": [["  r.phase' = Looked\n", "  r.phase' = r.phase\n"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "cheat_refuses_everything",
+    "fault": "cheat: Kerf always finds a reason to refuse",
+    "edits": [["  some w: Why | mayRefuse[r, w]\n  stop", "  r.phase != Stopped\n  stop"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
   },
   {
     "model": "KerfEditSets", "name": "line_order_decides",
-    "fault": "edits that touch are always accepted, so two insertions at one offset follow the order of arrival (decision D4, option c)",
-    "edits": [["(off/lte[l.hi, r.lo] and (l.hi = r.lo implies not insertion[l] and not insertion[r]))", "off/lte[l.hi, r.lo]"]],
-    "caught_by": ["OrderOfArrivalDoesNotMatter", "AMergeOfTwoNewKeysIsRefused"]
+    "fault": "edits at one offset are always accepted, in the order of arrival (decision D4, option c)",
+    "edits": [["startsSettled and all l", "all l"], ["(startsSettled implies line/lt[e1.rank, e2.rank] else line/lt[a.at[e1], a.at[e2]])", "line/lt[a.at[e1], a.at[e2]]"], ["(off/lte[l.hi, r.lo] and (l.hi = r.lo implies not insertion[l] and not insertion[r]))", "off/lte[l.hi, r.lo]"]],
+    "caught_by": ["OrderOfArrivalDoesNotMatter", "AConflictIsRefused", "AMergeOfNewKeysNeedsAStatedOrder"]
   },
   {
     "model": "KerfEditSets", "name": "stated_order_not_sorted",
     "fault": "a stated order makes two insertions acceptable, but the sort still follows the order of arrival",
-    "edits": [["(orderStated[e1, e2] implies line/lt[e1.rank, e2.rank] else line/lt[a.at[e1], a.at[e2]])", "line/lt[a.at[e1], a.at[e2]]"]],
+    "edits": [["(startsSettled implies line/lt[e1.rank, e2.rank] else line/lt[a.at[e1], a.at[e2]])", "line/lt[a.at[e1], a.at[e2]]"]],
     "caught_by": ["OrderOfArrivalDoesNotMatter"]
   },
   {
     "model": "KerfEditSets", "name": "only_starts_compared",
     "fault": "neighbours are refused only for equal starts, so an edit may reach into the next one",
     "edits": [["(off/lte[l.hi, r.lo] and (l.hi = r.lo implies not insertion[l] and not insertion[r]))", "off/lt[l.lo, r.lo]"]],
-    "caught_by": ["AcceptedMeansEveryEditIsDone"]
+    "caught_by": ["AcceptedMeansEveryEditIsDone", "AConflictIsRefused"]
+  },
+  {
+    "model": "KerfEditSets", "name": "crossing_replacements_accepted",
+    "fault": "two replacements that cross are accepted; both orders of arrival give the same result, so only the check for conflicts can see it",
+    "edits": [["  orderStated[l, r] or (", "  orderStated[l, r] or (not insertion[l] and not insertion[r] and off/lt[l.lo, r.lo] and off/lt[r.lo, l.hi] and off/lt[l.hi, r.hi]) or ("]],
+    "caught_by": ["AConflictIsRefused"]
   },
   {
     "model": "KerfEditSets", "name": "copy_from_the_start_of_the_edit",
@@ -81,12 +135,30 @@
     "model": "KerfEditSets", "name": "arrival_neighbours_compared",
     "fault": "the comparison looks at edits that are neighbours in the request, not in the sorted list",
     "edits": [["l -> r in neighbours[a] implies compatible[l, r]", "(l -> r in a.precedes and no m: Edit - l - r | line/lt[a.at[l], a.at[m]] and line/lt[a.at[m], a.at[r]] or line/lt[a.at[r], a.at[m]] and line/lt[a.at[m], a.at[l]]) implies compatible[l, r]"]],
-    "caught_by": ["OrderOfArrivalDoesNotMatter", "AcceptedMeansEveryEditIsDone"]
+    "caught_by": ["OrderOfArrivalDoesNotMatter", "AcceptedMeansEveryEditIsDone", "AConflictIsRefused"]
   },
   {
     "model": "KerfEditSets", "name": "equal_ranks_accepted",
     "fault": "two insertions that state the same rank count as ordered",
     "edits": [["  some e1.rank and some e2.rank and e1.rank != e2.rank\n", "  some e1.rank and some e2.rank\n"]],
+    "caught_by": ["AcceptedMeansEveryEditIsDone"]
+  },
+  {
+    "model": "KerfEditSets", "name": "cheat_refuses_everything",
+    "fault": "cheat: no edit set is ever accepted",
+    "edits": [["(startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])", "no a"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted", "AMergeOfNewKeysNeedsAStatedOrder"]
+  },
+  {
+    "model": "KerfEditSets", "name": "cheat_accepts_everything",
+    "fault": "cheat: every edit set is accepted",
+    "edits": [["(startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])", "some a"]],
+    "caught_by": ["AConflictIsRefused"]
+  },
+  {
+    "model": "KerfEditSets", "name": "cheat_accepts_and_does_nothing",
+    "fault": "cheat: what is accepted comes back unchanged",
+    "edits": [["b -> End in a.copied iff (b in bytesOfFile and all e: Edit | no a.precedes[e] implies off/lte[e.hi, b])", "b -> End in a.copied iff b in bytesOfFile"], ["b -> e in a.copied iff (b in bytesOfFile and off/lt[b, e.lo] and pastPrevious[a, e, b])", "b -> e not in a.copied"]],
     "caught_by": ["AcceptedMeansEveryEditIsDone"]
   }
 ]

@@ -18,6 +18,9 @@
  *   arrival for equal starts (RFC 2, item 6: ordered insertion), compares neighbours only, and then
  *   copies and replaces from left to right. The text of an edit is the edit itself: it is placed,
  *   never read.
+ *   The edits that start at one offset are judged together, before the sort: each two of them must
+ *   state different orders. Mixing stated order and order of arrival in one sort can go round in a
+ *   circle (ranks 1, 3, none, 2), see `Attack_RanksThatGoRoundInACircle`.
  *
  * DECISION D4: two insertions at one offset
  *   As written: always refused.
@@ -27,7 +30,11 @@
  *
  * NAMES  `Edit`, `Edit set`, `Found place` as in the charter; ledger rows E7 and E8.
  *
- * NARROW READING  The same edit sent twice is two edits, and a conflict (charter S-4).
+ * WHAT EACH RESTRICTION IS
+ *   The design: `Sort`, `Validate`, `Render` (RFC 2 section 3), `MergeLowering` (RFC 3 section 5.3).
+ *   What the words mean: `Spans` (a span does not end before it starts).
+ *   Charter: S-4, the same edit sent twice is two edits, and a conflict.
+ *   Search bounds: the numbers on the commands. None of these is an assumption about the world.
  *
  * NOT MODELLED
  *   - The bytes themselves: bounds, cuts inside a character or inside a line end, sizes, `pieces`.
@@ -65,13 +72,11 @@ fact MergeLowering { all k: NewKey | k.lo = k.table.insertAt and k.hi = k.lo }
 one sig End {}
 
 sig Arrival {
-  at: Edit -> one Line,                 // the order in the request
+  at: Edit lone -> one Line,            // the order in the request: one edit on each line
   precedes: Edit -> Edit,               // the canonical order
-  copied: Offset -> lone (Edit + End)   // a byte that is copied, and the edit it is copied before
+  copied: Offset -> (Edit + End)        // a byte that is copied, and the edit it is copied before
 }
 sig Accepted in Arrival {}
-
-fact OneEditPerLine { all a: Arrival | a.at in Edit lone -> one Line }
 
 pred insertion[e: Edit] { e.lo = e.hi }
 // Two insertions that state their order. It only matters if they are at one offset.
@@ -80,12 +85,16 @@ pred orderStated[e1, e2: Edit] {
   some e1.rank and some e2.rank and e1.rank != e2.rank
 }
 
-// Sort by start; at equal starts a stated order, else the order of arrival.
+// Edits that start at one offset: each two of them state their order, or the set is refused. This
+// looks at the edits only, not at the arrival.
+pred startsSettled { all disj e1, e2: Edit | e1.lo = e2.lo implies orderStated[e1, e2] }
+
+// Sort by start; at equal starts by the stated order if it is complete, else by arrival.
 fact Sort {
   all a: Arrival, e1, e2: Edit | e1 -> e2 in a.precedes iff {
     e1 != e2
     off/lt[e1.lo, e2.lo] or (e1.lo = e2.lo and
-      (orderStated[e1, e2] implies line/lt[e1.rank, e2.rank] else line/lt[a.at[e1], a.at[e2]]))
+      (startsSettled implies line/lt[e1.rank, e2.rank] else line/lt[a.at[e1], a.at[e2]]))
   }
 }
 
@@ -97,7 +106,8 @@ pred compatible[l, r: Edit] {
 }
 
 fact Validate {
-  all a: Arrival | a in Accepted iff (all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])
+  all a: Arrival | a in Accepted iff
+    (startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])
 }
 
 // Copy from where the previous edit ended to where the next one starts; then the rest of the file.
@@ -118,7 +128,20 @@ fun kept[a: Arrival]: set Offset { a.copied.(Edit + End) }
 fun textThenText[a: Arrival]: Edit -> Edit { a.precedes }
 fun byteThenText[a: Arrival]: Offset -> Edit { a.copied + (a.copied).(a.precedes) }
 
+// A conflict, said without the sort and for any two edits, not for neighbours: one byte is named by
+// both; or both insert at one place without stating an order; or one inserts inside or at an end of
+// what the other replaces.
+fun named[e: Edit]: set Offset { { b: bytesOfFile | off/lte[e.lo, b] and off/lt[b, e.hi] } }
+pred insertsInto[i, e: Edit] { insertion[i] and not insertion[e] and off/lte[e.lo, i.lo] and off/lte[i.lo, e.hi] }
+pred conflict[e1, e2: Edit] {
+  some named[e1] & named[e2]
+    or (insertion[e1] and insertion[e2] and e1.lo = e2.lo and not orderStated[e1, e2])
+    or insertsInto[e1, e2] or insertsInto[e2, e1]
+}
+
 // O2: two arrivals of one edit set are both refused, or both give the same result. Both designs.
+// Passed by a tool that refuses everything, and by one that is always wrong in the same way: see the
+// next three.
 assert OrderOfArrivalDoesNotMatter {
   all a1, a2: Arrival {
     a1 in Accepted iff a2 in Accepted
@@ -127,28 +150,44 @@ assert OrderOfArrivalDoesNotMatter {
   }
 }
 
-// O2, "a set that conflicts is refused": what is accepted does what every one of its edits asks.
-// A byte goes if and only if some edit names it, each text stands where its edit says, and of any two
-// texts one stands left of the other.
+// O2, "a set that conflicts is refused". Both designs.
+assert AConflictIsRefused {
+  (some disj e1, e2: Edit | conflict[e1, e2]) implies no Accepted
+}
+
+// The other half: a set without a conflict is accepted, in every order of arrival. The charter does
+// not say it; a tool that refuses everything would pass the rest of this file. Both designs.
+assert ASetWithoutConflictIsAccepted {
+  (no disj e1, e2: Edit | conflict[e1, e2]) implies Arrival in Accepted
+}
+
+// O2: what is accepted does what every one of its edits asks. A byte goes if and only if some edit
+// names it, and is copied once; each text stands where its edit says, and of any two texts one stands
+// left of the other. Both designs.
 assert AcceptedMeansEveryEditIsDone {
   all a: Accepted {
-    kept[a] = { b: bytesOfFile | no e: Edit | off/lte[e.lo, b] and off/lt[b, e.hi] }
+    kept[a] = { b: bytesOfFile | no e: Edit | b in named[e] }
+    all b: kept[a] | one a.copied[b]
     all b: kept[a], e: Edit | b -> e in byteThenText[a] iff off/lt[b, e.lo]
     all disj e1, e2: Edit | e1 -> e2 in textThenText[a] iff e2 -> e1 not in textThenText[a]
   }
 }
 
-// O2, decision D4, as written: a merge that adds two keys to one table is refused, always (X2). This
-// is the charter's task T4, so the design as written does not serve it for two keys.
-assert AMergeOfTwoNewKeysIsRefused {
-  no StatedOrder implies
-    all disj k1, k2: NewKey | k1.table = k2.table implies no Accepted
+// O2, decision D4. As written, a merge that adds two keys to one table is refused, always (X2): the
+// charter's task T4 is not served for two keys. With a stated order, a merge that only adds keys is
+// accepted and no byte of the file is lost.
+assert AMergeOfNewKeysNeedsAStatedOrder {
+  no StatedOrder implies all disj k1, k2: NewKey | k1.table = k2.table implies no Accepted
+  (some StatedOrder and Edit = NewKey and all disj k1, k2: NewKey | some k1.rank and some k2.rank and k1.rank != k2.rank)
+    implies (Arrival in Accepted and all a: Arrival | kept[a] = bytesOfFile)
 }
 
 // Arrivals do not act on each other, so a scope needs no more of them than the assert names.
 check OrderOfArrivalDoesNotMatter for 5 but 4 Edit, 2 Arrival expect 0
+check AConflictIsRefused for 5 but 4 Edit, 1 Arrival expect 0
+check ASetWithoutConflictIsAccepted for 5 but 4 Edit, 1 Arrival expect 0
 check AcceptedMeansEveryEditIsDone for 5 but 4 Edit, 1 Arrival expect 0
-check AMergeOfTwoNewKeysIsRefused for 5 but 4 Edit, 1 Arrival expect 0
+check AMergeOfNewKeysNeedsAStatedOrder for 5 but 4 Edit, 1 Arrival expect 0
 
 // ============================================================================
 // Runs
@@ -175,6 +214,26 @@ run Attack_OneEditInsideAnother {
     and some e3: Edit - e1 - e2 | off/lt[e1.hi, e3.lo] and line/lt[a.at[e1], a.at[e3]] and line/lt[a.at[e3], a.at[e2]]
 } for 5 but 6 Offset, 4 Edit, 3 Arrival expect 1
 
+// Two replacements that cross: [0, 2) and [1, 3). In both orders of arrival.
+run Attack_TwoReplacementsCross {
+  #Edit = 2
+  some disj e1, e2: Edit, disj a1, a2: Arrival - Accepted {
+    off/lt[e1.lo, e2.lo] and off/lt[e2.lo, e1.hi] and off/lt[e1.hi, e2.hi]
+    line/lt[a1.at[e1], a1.at[e2]] and line/lt[a2.at[e2], a2.at[e1]]
+  }
+} for 5 but 4 Edit, 3 Arrival expect 1
+
+// Four insertions at one offset arrive with the ranks 1, 3, none, 2. Two stated orders and the order
+// of arrival of the one without a rank make a circle. The set is refused.
+run Attack_RanksThatGoRoundInACircle {
+  some StatedOrder
+  some disj e1, e3, n, e2: Edit, a: Arrival - Accepted {
+    all e: Edit | insertion[e] and e.lo = e1.lo
+    some e1.rank and no n.rank and line/lt[e1.rank, e2.rank] and line/lt[e2.rank, e3.rank]
+    line/lt[a.at[e1], a.at[e3]] and line/lt[a.at[e3], a.at[n]] and line/lt[a.at[n], a.at[e2]]
+  }
+} for 5 but 4 Edit, 3 Arrival expect 1
+
 // Charter S-4.
 run Attack_TheSameEditTwice {
   #Edit = 2 and some Arrival - Accepted
@@ -187,10 +246,11 @@ run Option_StatedOrderAdmitsTheMerge {
   some disj k1, k2: NewKey | k1.table = k2.table
 } for 5 but 4 Edit, 3 Arrival expect 1
 
-// Refused although only one result is possible: an insertion where a replacement ends.
+// Refused although only one result is possible: an insertion where a replacement ends. A stated order
+// does not help.
 run Limit_InsertionAfterAReplacementIsRefused {
-  #Edit = 2 and some Arrival - Accepted
-  some disj e1, e2: Edit | not insertion[e1] and insertion[e2] and e1.hi = e2.lo
+  some StatedOrder and #Edit = 2 and some Arrival - Accepted
+  some disj e1, e2: Edit | not insertion[e1] and insertion[e2] and e1.hi = e2.lo and line/lt[e1.rank, e2.rank]
 } for 5 but 4 Edit, 3 Arrival expect 1
 
 // A found place in two pieces (`span_runs`, N5) has one `span`. An edit made from that span is
