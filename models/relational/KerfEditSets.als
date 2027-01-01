@@ -5,11 +5,12 @@
  *                 7 to 9 and 18; docs/rfcs/2026-12-31-builtin-codecs-and-micro-grammars.md (RFC 3)
  *                 section 5.3 for the merge.
  * Objectives:     docs/world-charter.md, O2. The charter is a draft and nothing in it is answered,
- *                 so every such link is provisional.
+ *                 so every such link is provisional. D4 is contested: the asserts show what its
+ *                 options would give and choose none.
  * Run with:       models/relational/calibrate.py
  *
  * Evidence class: bounded-model, of a design. There is no Kerf code, so nothing here is a statement
- * about a program. Results hold for the scopes written on the commands.
+ * about a program. "No counterexample" is meant within the scopes written on the commands.
  *
  * WHAT IS MODELLED
  *   All `Edit`s of an instance are one edit set for one file. An `Arrival` is one order in which the
@@ -73,8 +74,9 @@ sig Accepted in Arrival {}
 fact OneEditPerLine { all a: Arrival | a.at in Edit lone -> one Line }
 
 pred insertion[e: Edit] { e.lo = e.hi }
+// Two insertions that state their order. It only matters if they are at one offset.
 pred orderStated[e1, e2: Edit] {
-  some StatedOrder and insertion[e1] and insertion[e2] and e1.lo = e2.lo
+  some StatedOrder and insertion[e1] and insertion[e2]
   some e1.rank and some e2.rank and e1.rank != e2.rank
 }
 
@@ -126,11 +128,13 @@ assert OrderOfArrivalDoesNotMatter {
 }
 
 // O2, "a set that conflicts is refused": what is accepted does what every one of its edits asks.
-// A byte goes if and only if some edit names it, and each text stands where its edit says.
+// A byte goes if and only if some edit names it, each text stands where its edit says, and of any two
+// texts one stands left of the other.
 assert AcceptedMeansEveryEditIsDone {
   all a: Accepted {
     kept[a] = { b: bytesOfFile | no e: Edit | off/lte[e.lo, b] and off/lt[b, e.hi] }
     all b: kept[a], e: Edit | b -> e in byteThenText[a] iff off/lt[b, e.lo]
+    all disj e1, e2: Edit | e1 -> e2 in textThenText[a] iff e2 -> e1 not in textThenText[a]
   }
 }
 
@@ -141,9 +145,10 @@ assert AMergeOfTwoNewKeysIsRefused {
     all disj k1, k2: NewKey | k1.table = k2.table implies no Accepted
 }
 
-check OrderOfArrivalDoesNotMatter for 5 but 4 Edit, 3 Arrival expect 0
-check AcceptedMeansEveryEditIsDone for 5 but 4 Edit, 3 Arrival expect 0
-check AMergeOfTwoNewKeysIsRefused for 5 but 4 Edit, 3 Arrival expect 0
+// Arrivals do not act on each other, so a scope needs no more of them than the assert names.
+check OrderOfArrivalDoesNotMatter for 5 but 4 Edit, 2 Arrival expect 0
+check AcceptedMeansEveryEditIsDone for 5 but 4 Edit, 1 Arrival expect 0
+check AMergeOfTwoNewKeysIsRefused for 5 but 4 Edit, 1 Arrival expect 0
 
 // ============================================================================
 // Runs

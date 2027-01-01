@@ -40,7 +40,7 @@ EXPECT = re.compile(r"\bexpect\s+([01])\s*\Z")
 
 DEEP = {
     "KerfInPlace": "3 but 2 Path, 5 File, 12..12 steps",
-    "KerfEditSets": "7 but 5 Edit, 3 Arrival",
+    "KerfEditSets": "6 but 5 Edit, 2 Arrival",
 }
 
 

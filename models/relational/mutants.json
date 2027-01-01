@@ -82,5 +82,11 @@
     "fault": "the comparison looks at edits that are neighbours in the request, not in the sorted list",
     "edits": [["l -> r in neighbours[a] implies compatible[l, r]", "(l -> r in a.precedes and no m: Edit - l - r | line/lt[a.at[l], a.at[m]] and line/lt[a.at[m], a.at[r]] or line/lt[a.at[r], a.at[m]] and line/lt[a.at[m], a.at[l]]) implies compatible[l, r]"]],
     "caught_by": ["OrderOfArrivalDoesNotMatter", "AcceptedMeansEveryEditIsDone"]
+  },
+  {
+    "model": "KerfEditSets", "name": "equal_ranks_accepted",
+    "fault": "two insertions that state the same rank count as ordered",
+    "edits": [["  some e1.rank and some e2.rank and e1.rank != e2.rank\n", "  some e1.rank and some e2.rank\n"]],
+    "caught_by": ["AcceptedMeansEveryEditIsDone"]
   }
 ]

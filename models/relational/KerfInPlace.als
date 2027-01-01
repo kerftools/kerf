@@ -4,12 +4,15 @@
  * Normative text: docs/rfcs/2026-12-31-cli-collet-interop-and-splice-port.md (RFC 4) sections 4.1
  *                 and 4.2; docs/rfcs/2026-12-31-model-and-completeness-basis.md (RFC 1), H1, H2.
  * Objectives:     docs/world-charter.md. Each assert names the row it serves. The charter is a
- *                 draft and nothing in it is answered, so every such link is provisional.
+ *                 draft and nothing in it is answered, so every such link is provisional. D2 and
+ *                 D3 are contested: the asserts show what each option would give and choose none.
+ *                 They are not the signed objective checks of the project flow (the charter plans
+ *                 O1's for TLA+).
  * Run with:       models/relational/calibrate.py
  *
  * Evidence class: bounded-model, of a design. There is no Kerf code, so nothing here is a statement
- * about a program. Results hold for the scopes written on the commands, and for the larger ones of
- * `calibrate.py --deep`: at most three runs, three requests, two paths, five files and 12 states.
+ * about a program. "No counterexample" is meant within the scopes written on the commands, and the
+ * larger ones of `calibrate.py --deep`: at most three runs, three requests, two paths, five files and 12 states.
  *
  * TWO DESIGNS ARE MODELLED
  *   As written: RFC 4 section 4.2. The lock is taken on the file that was opened, and no step looks
@@ -437,7 +440,7 @@ assert AStaleBatchWritesNothing {
 // The scopes here are the smallest that hold two Kerfs which collide (11 states) and a batch of two
 // files; the referee repeats them hundreds of times. `calibrate.py --deep` runs the same checks with
 // three Kerfs, three requests, five files and 12 states. A trace of n states covers the shorter ones,
-// because nothing may happen in a step. One assert that held for 9 states was false for 12.
+// because nothing may happen in a step. An earlier form of `OnlyTheLastGapIsOpen` had no counterexample with 9 states and one with 12.
 check LockTakersNeverLoseAWrite for 3 but 2 Run, 2 Request, 2 Path, 4 File, 11..11 steps expect 0
 check OnlyTheLastGapIsOpen for 3 but 2 Run, 2 Request, 2 Path, 4 File, 11..11 steps expect 0
 check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 2 Request, 2 Path, 4 File, 11..11 steps expect 0
@@ -520,7 +523,7 @@ run Attack_ThreeKerfsAtOnce {
 
 // A crash between the rename and the flush of the directory brings the old file back, whole.
 run Attack_CrashBeforeTheNameIsFlushed {
-  some r: Run | changesSomething[r.target'] and eventually (r.phase = Renamed and Now.op = Crash
+  some r: Run | eventually (r.phase = Renamed and Now.op = Crash
     and changesSomething[r.target] and seenAt[r.target.path] = r.target.result[r.target.madeFor]
     and after seenAt[r.target.path] = r.target.madeFor)
 } for 3 but 5 File, 1..12 steps expect 1
