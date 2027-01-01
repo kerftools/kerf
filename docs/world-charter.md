@@ -1,6 +1,6 @@
 # World charter: kerf
 
-Status:    draft; nothing answered
+Status:    accepted by the owner on 1 January 2027, as proposed (section 6)
 Brief:     docs/decision-brief.md, unsigned
 Inventory: docs/world-inventory.md at `884177b`, design only
 Code read: none
@@ -73,7 +73,7 @@ A-2. Equal SHA-256 hashes mean equal bytes.
 Statement: Kerf never replaces a file whose contents differ from what its edits were computed against, and a crash leaves the old file or the new one, whatever the writers counted in D2 do meanwhile.
 Protects: T1, T2, T3, T4.
 Parameter: D2, D3.
-Status: proposed
+Status: proposed (in force as proposed, provisional)
 Evidence today: none. Inventory G, Safety.
 Check to write: an invariant with the writers' moves and the crash written out, in TLA+.
 
@@ -82,7 +82,7 @@ Check to write: an invariant with the writers' moves and the crash written out, 
 Statement: The same file and set of edits give the same bytes whatever the order of the edits, and a set that conflicts is refused.
 Protects: T1, T2, T3, T4.
 Parameter: D4, D5.
-Status: proposed
+Status: proposed (in force as proposed, provisional)
 Evidence today: none. For another project's in-memory splice: inventory G, Determinism.
 Check to write: order independence, as a property test over generated edit sets.
 
@@ -91,7 +91,7 @@ Check to write: order independence, as a property test over generated edit sets.
 Statement: Every record that Kerf emits for Tally lies within what Tally accepts, and text sent to the filter comes back changed as asked or is refused.
 Protects: T5, T6.
 Parameter: D6, D7.
-Status: proposed
+Status: proposed (in force as proposed, provisional)
 Evidence today: none. Inventory G, Closure.
 Check to write: producer within consumer, by running the real pipe on shared test files.
 
@@ -155,8 +155,17 @@ Earlier claims, not evidence: `models/relational/`, `docs/model/`, `docs/basis/`
 
 | id | Answer | The owner's words | Date | Where said |
 |---|---|---|---|---|
+| 3b | not struck | the quotation below | 1 January 2027 | in the working session |
 
-Every row of 3a is open.
+Accepted by the owner on 1 January 2027, as proposed. The owner's words:
+
+> "for the charters mark them as accepted please and if I find anything missing while going through them I'll come back here to brainstorm"
+
+Every option marked as proposed is in force. The owner may reopen any row. A change to an accepted charter is an amendment proposed to the owner, never made by an agent.
+
+**Contested rows, left for the owner: D1, D2, D3, D4, D5, D6 and D7.** A general acceptance does not answer a contested row; only the owner's answer by row id does. Until then each stays open, its proposed option is in force provisionally under the general acceptance, and a check written on it is marked `provisional`. One message can answer them all.
+
+The deferred rows (3c) stay deferred until their deciding events.
 
 ## 7. Amendment log
 

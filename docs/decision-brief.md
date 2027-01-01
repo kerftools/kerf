@@ -1,5 +1,7 @@
 # Decision brief: kerf
 
+The world charter written from this brief was accepted by the owner on 1 January 2027; the brief itself has not been signed separately.
+
 Status: draft, unsigned. No section records an answer of the owner.
 
 Sections 1, 2, 3 and 5 are meant to hold the owner's words. Until the owner gives them, they quote this project's documents, and the gaps are questions in section 7. Each question has a proposed answer; a proposal is not an answer.
