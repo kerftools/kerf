@@ -63,7 +63,10 @@
  *   - How a result is computed (KerfEditSets.als) and syntax checks: `result` is any function.
  *   - Owner, mode, hard links, attributes (S-5); leftover temporary files; I/O errors.
  *   - `no_change`: here Kerf also replaces a file by an identical one. The RFC skips that write.
- *   - Progress: nothing says that a run ever finishes.
+ *   - Progress: nothing says that a run ever finishes. So a Kerf that is killed is a run that stops
+ *     moving, but it keeps its lock here.
+ *   - Whether `written: true` is ever reported for a file that Kerf did not replace: no objective of the
+ *     charter asks for it, and no assert here would notice.
  */
 module KerfInPlace
 
@@ -409,9 +412,10 @@ assert WhatAppearsIsWhatWasAsked {
     implies q.path.(Disk.names').bytes' = q.result[q.madeFor]
 }
 
-// O1, crash: a crash never makes a path show contents that it had not shown before, so it shows the
-// old file or the new one, whole; unless an outside writer wrote that file. And a path that always
-// named a file still names one. Both designs.
+// O1, crash: a crash never makes a path show contents that it had not shown before, so it shows a
+// whole file; unless an outside writer wrote that file. And a path that always named a file still
+// names one. Weaker than the charter's "the old file or the new one": the file can be older than both,
+// see `Limit_ACrashBringsBackAnOlderFile`. Both designs.
 assert ACrashLeavesAWholeFile {
   all p: Path {
     all c: Contents | (c = seenAt[p]) releases
@@ -420,13 +424,13 @@ assert ACrashLeavesAWholeFile {
   }
 }
 
-// O1, crash, for a write that Kerf has reported: the path keeps the result until somebody else
-// makes it name another file or writes into the file, even the same bytes: a write that was not
-// flushed can be torn by the crash. Narrower than the charter's words, which allow the old file here too; RFC 4 flushes
-// the directory before it reports. Both designs.
+// O1, crash, for a write that Kerf has reported: the path keeps the result until somebody other than
+// this Kerf makes it name another file or writes into the file, even the same bytes: a write that was
+// not flushed can be torn by the crash. Narrower than the charter's words, which allow the old file
+// here too; RFC 4 flushes the directory before it reports. Both designs.
 assert AReportedWriteSurvivesACrash {
   always all r: Run, q: Request | (replaces[r, q] and no r.temp & Foreign) implies
-    after ((Now.op != Crash and (nameChanges[q.path] or some fileAt[q.path] & Foreign'))
+    after ((Now.op != Crash and Now.who != r and (nameChanges[q.path] or some fileAt[q.path] & Foreign'))
            releases (q in r.reported implies seenAt[q.path] = q.result[r.base[q]]))
 }
 
@@ -585,6 +589,20 @@ run Limit_OutsideRenameMakesTwoKerfsCollide {
   some disj r1, r2: Run, q2: r2.batch | eventually (r1.phase = Looked and Now.op = SaveByRename
     and after (does[r2, Begin] and ((not (outside or Now.op = Crash)) until replacesUnread[r2, q2])))
 } for 3 but 5 File, 1..12 steps expect 1
+
+// O1, crash. The first Kerf stops between its rename and its flush; the second one replaces what it
+// reads at the path; a crash then brings back the file from before both. Kerf never flushes the name
+// of the file that it reads (RFC 4 section 4.2), so the charter's "the old file or the new one" does
+// not hold here. The second Kerf has not reported its write.
+run Limit_ACrashBringsBackAnOlderFile {
+  always not outside
+  some disj r1, r2: Run, q1: r1.batch, q2: r2.batch {
+    q1.path = q2.path and changesSomething[q1] and changesSomething[q2]
+    q2.madeFor = q1.result[q1.madeFor] and q2.result[q2.madeFor] != q1.madeFor
+    eventually (replaces[r2, q2] and seenAt[q2.path] = q2.madeFor and r1.phase = Renamed
+      and after (Now.op = Crash and after seenAt[q2.path] = q1.madeFor))
+  }
+} for 3 but 5 File, 1..13 steps expect 1
 
 // X1, decision D3: the person merged against contents that the disk no longer held.
 run Limit_MergeHasNoHash {

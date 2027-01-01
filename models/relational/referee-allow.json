@@ -1,8 +1,290 @@
-{"version": 4, "allow": [
-  {
-    "model": "KerfEditSets",
-    "id": "MergeLowering#2",
-    "text": "k . hi = k . lo",
-    "reason": "Says that a new key is an insertion. The refusal follows from equal starts alone, whatever the ends are, so no assert needs it; without it the model would describe a merge that overwrites bytes of the table."
-  }
-]}
+{
+  "version": 4,
+  "allow": [
+    {
+      "model": "KerfEditSets",
+      "id": "MergeLowering#2",
+      "text": "k . hi = k . lo",
+      "reason": "Says that a new key is an insertion. The refusal follows from equal starts alone, whatever the ends are, so no assert needs it; without it the model would describe a merge that overwrites bytes of the table."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "OneRequestPerPath#1",
+      "text": "all r : Run , disj q1 , q2 : r . batch | q1 . path != q2 . path",
+      "reason": "E0506. Two requests for one path are also stopped by the second hash check, because the first rename changed the file. The rule refuses the batch before anything is written, which no charter objective asks for."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "fits#1",
+      "text": "some fileAt [ q . path ]",
+      "reason": "A request for a file that does not exist is refused at the start. Later comparisons refuse it too: there is no file to open, or its bytes are not the ones read."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "begin#4",
+      "text": "r . recorded ' = { q : r . batch , f : fileAt [ q . path ] }",
+      "reason": "RFC 4 compares the identity of the file as well as its hash. For O1 the hash is enough (A-2), so no assert needs this. Attack_SavedByRenameBeforeTheOpening shows the one thing it adds: a new file with equal bytes is refused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "begin#6",
+      "text": "r . reported ' = r . reported",
+      "reason": "Part of the description of the step. Left out, the value is free, and no assert reads it there: at the start nothing is reported (Start#2), and a false report would only keep that file from being written. No assert is about a false report, as the header says."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "open_#2",
+      "text": "some r . target '",
+      "reason": "Opening is for some file of the batch. Without one, nothing is open and the next steps have no path to replace."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "open_#3",
+      "text": "r . target ' in r . batch - r . reported",
+      "reason": "The file opened is one of the batch that is still to be written. The phase and the comparisons after it also stop a file that is not (open_#1, commitSame#2, Steps#10)."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "open_#4",
+      "text": "some fileAt [ r . target ' . path ]",
+      "reason": "There is a file to open. Without one the comparison of the hash cannot succeed on a file that was read at the start."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "open_#6",
+      "text": "no t . bytes",
+      "reason": "The staged file is a new one. `lone` in the declaration of `bytes` says nearly the same: a file in use keeps its one contents."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "open_#12",
+      "text": "r . recorded ' = r . recorded",
+      "reason": "RFC 4 compares the identity of the file as well as its hash. For O1 the hash is enough (A-2), so no assert needs this. Attack_SavedByRenameBeforeTheOpening shows the one thing it adds: a new file with equal bytes is refused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "check_#2",
+      "text": "no Disk . lock [ r . fd ]",
+      "reason": "The lock has one holder. `lone` in the declaration of `lock` says the same; the planted fault lock_shared takes out both and is caught by three asserts."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "check_#3",
+      "text": "r . fd = r . recorded [ r . target ]",
+      "reason": "RFC 4 compares the identity of the file as well as its hash. For O1 the hash is enough (A-2), so no assert needs this. Attack_SavedByRenameBeforeTheOpening shows the one thing it adds: a new file with equal bytes is refused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "look#1",
+      "text": "some SecondLook",
+      "reason": "The second look does not exist in the design as written. There its phase leads nowhere, because replace starts from Verified."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "look#4",
+      "text": "r . phase ' = Looked",
+      "reason": "Names the phase after a second look. replace asks for that phase, and the phases before it are held by other clauses."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "replace#8",
+      "text": "lockSame",
+      "reason": "The lock is kept over the rename. After it the path names another file, so the lock on the replaced one protects nothing that an assert reads."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "settle#4",
+      "text": "Disk . lock ' = Disk . lock - File -> r",
+      "reason": "The lock is released when the file is settled. It is on the replaced file, which no path names any more. A lock kept too long only makes another Kerf refuse."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "settle#5",
+      "text": "r . reported ' = r . reported + r . target",
+      "reason": "What Kerf reports. The asserts about a report also ask for the rename, and none is about a false report, as the header says. Nominal_ABatchOfTwoFilesIsWritten reads it."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#1",
+      "text": "r . phase = Idle",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_StaleEdits: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#2",
+      "text": "some q : r . batch | not fits [ q ]",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_StaleEdits: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#3",
+      "text": "r . phase = Checked",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_RemovedBeforeTheOpening: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#4",
+      "text": "some q : r . batch - r . reported | no fileAt [ q . path ]",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_RemovedBeforeTheOpening: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#5",
+      "text": "r . phase = Opened",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_SecondKerfWhileTheFirstHoldsTheLock: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#6",
+      "text": "some Disk . lock [ r . fd ]",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_SecondKerfWhileTheFirstHoldsTheLock: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#7",
+      "text": "r . phase = Opened",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_OverwrittenBeforeTheLock: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#8",
+      "text": "no Disk . lock [ r . fd ]",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_OverwrittenBeforeTheLock: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#9",
+      "text": "( r . fd != r . recorded [ r . target ] or r . fd . bytes != r . base [ r . target ] )",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_OverwrittenBeforeTheLock: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#10",
+      "text": "some SecondLook",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_SavedByRenameAfterTheOpening: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#11",
+      "text": "r . phase = Verified",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_SavedByRenameAfterTheOpening: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#12",
+      "text": "fileAt [ r . target . path ] != r . fd",
+      "reason": "When Kerf may refuse for this reason. A refusal writes nothing, so no safety assert can need the condition. It is for Attack_SavedByRenameAfterTheOpening: without it that run could show a refusal that nothing caused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#15",
+      "text": "commitSame [ r ]",
+      "reason": "Part of the description of the step. Left out, the value is free, and no assert reads it there: a run that has stopped does not move again."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refuse#16",
+      "text": "r . reported ' = r . reported",
+      "reason": "The files already written stay reported. Limit_BatchStopsPartWayAndIsThenRefused reads it; the asserts are about runs that write."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "overwrite#1",
+      "text": "some f . bytes",
+      "reason": "Only a file that exists is written into. Without it the outside writers could also fill an unused file, which saveByRename does anyway."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "overwrite#2",
+      "text": "some f . bytes '",
+      "reason": "A write leaves some contents. open_#6 makes the same difference: a file without bytes is unused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "saveByRename#1",
+      "text": "some f . bytes '",
+      "reason": "A file saved by rename has contents. open_#6 makes the same difference: a file without bytes is unused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "remove#2",
+      "text": "Disk . mayBeGone ' = Disk . mayBeGone + p",
+      "reason": "After a removal a crash may leave the path empty. The assert about a crash excuses paths that were already empty, so it does not need it; without the clause a crash could not show the removal."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "crash#4",
+      "text": "no Disk . lock '",
+      "reason": "The system drops the locks of programs that are gone. All runs have stopped, so no run is left that an assert could follow."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "crash#7",
+      "text": "all f : File | some f . bytes ' iff some f . bytes",
+      "reason": "A crash neither makes nor destroys a file. open_#6 makes the same difference: a file without bytes is unused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "crash#12",
+      "text": "Foreign ' = Foreign",
+      "reason": "The history of outside writes does not change in a crash. Files that outsiders did not touch are also held by crash#7."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "commitSame#2",
+      "text": "r . recorded ' = r . recorded",
+      "reason": "RFC 4 compares the identity of the file as well as its hash. For O1 the hash is enough (A-2), so no assert needs this. Attack_SavedByRenameBeforeTheOpening shows the one thing it adds: a new file with equal bytes is refused."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "Start#2",
+      "text": "no r . reported",
+      "reason": "Nothing is reported at the start. open_#3 makes the same difference."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "Start#7",
+      "text": "no Disk . lock",
+      "reason": "No lock is held at the start. A lock that nobody releases only makes Kerf refuse."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "Start#8",
+      "text": "no Foreign",
+      "reason": "No file is marked as written by an outsider at the start. Marked files are only excused, so an assert can flip only through a file that is not marked."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "Steps#14",
+      "text": "some Now . why iff Now . op = Refuse",
+      "reason": "A reason is given exactly when Kerf refuses. Only the runs read the reason."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "strays#2",
+      "text": "r . target . path = p",
+      "reason": "Names the path that is replaced. The referee works with one path, where it says nothing. With two paths, leaving it out gives KerfStraysOnlyAfterAnOutsideRename a counterexample (measured)."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "onlyKerf",
+      "reason": "Keeps other writers and crashes out of a run. Only runs use it, on purpose: it assumes nothing in an assert."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "refusedFor",
+      "reason": "Names a refusal and its reason in a run. Only runs use it, on purpose: it assumes nothing in an assert."
+    },
+    {
+      "model": "KerfInPlace",
+      "id": "changesSomething",
+      "reason": "Keeps a run from showing an edit that changes nothing. Only runs use it, on purpose: it assumes nothing in an assert."
+    },
+    {
+      "model": "KerfInPlace",
+      "assert": "AStaleBatchWritesNothing",
+      "flag": "core-partly-restates-assert",
+      "reason": "The shared clause is `r.phase = Idle`: the assert and the step begin both speak of a run that has not started. What the assert claims, that the run never replaces a file, is in no clause."
+    }
+  ]
+}
