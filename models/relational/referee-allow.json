@@ -1,1 +1,8 @@
-{"version": 4, "allow": []}
+{"version": 4, "allow": [
+  {
+    "model": "KerfEditSets",
+    "id": "MergeLowering#2",
+    "text": "k . hi = k . lo",
+    "reason": "Says that a new key is an insertion. The refusal follows from equal starts alone, whatever the ends are, so no assert needs it; without it the model would describe a merge that overwrites bytes of the table."
+  }
+]}

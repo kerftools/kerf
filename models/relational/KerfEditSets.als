@@ -4,9 +4,9 @@
  * Normative text: docs/rfcs/2026-12-31-kernel-splice-and-verification.md (RFC 2) section 3, items
  *                 7 to 9 and 18; docs/rfcs/2026-12-31-builtin-codecs-and-micro-grammars.md (RFC 3)
  *                 section 5.3 for the merge.
- * Objectives:     docs/world-charter.md, O2. The charter is a draft and nothing in it is answered,
- *                 so every such link is provisional. D4 is contested: the asserts show what its
- *                 options would give and choose none.
+ * Objectives:     docs/world-charter.md, O2, accepted as proposed on 1 January 2027. D4 is
+ *                 contested, so it stays open and every link is `provisional`: the proposed D4(b)
+ *                 is in force until the owner answers. Both (a) and (b) are modelled.
  * Run with:       models/relational/calibrate.py
  *
  * Evidence class: bounded-model, of a design. There is no Kerf code, so nothing here is a statement
