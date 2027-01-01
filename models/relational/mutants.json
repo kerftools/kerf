@@ -78,6 +78,12 @@
     "caught_by": ["AReportedWriteHappened"]
   },
   {
+    "model": "KerfInPlace", "name": "two_requests_for_one_path",
+    "fault": "a batch may hold two requests for one path; the first write makes the second one stale",
+    "edits": [["  all r: Run, disj q1, q2: r.batch | q1.path != q2.path\n", "  some Run\n"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
     "model": "KerfInPlace", "name": "cheat_never_replaces",
     "fault": "cheat: Kerf does everything but the rename, and waits",
     "edits": [["pred canReplace[r: Run] { r.phase = (some SecondLook implies Looked else Verified) }", "pred canReplace[r: Run] { no r.batch and r.phase = (some SecondLook implies Looked else Verified) }"]],

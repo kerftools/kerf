@@ -157,8 +157,6 @@ pred read[r: Run] {
     r.recorded' = r.recorded + q -> fileAt[q.path]
     r.phase' = (unread[r] = q implies Checked else Idle)
   }
-  r.target' = r.target
-  commitSame[r]
   r.reported' = r.reported
   diskSame
 }
@@ -174,7 +172,6 @@ pred open_[r: Run] {
     r.temp' = t
     bytes' = bytes + t -> q.result[r.base[q]]
   }
-  no r.half'
   Disk.unflushed' = Disk.unflushed
   r.phase' = Opened
   readSame[r]
@@ -255,7 +252,6 @@ pred settle[r: Run] {
   r.reported' = r.reported + r.target
   r.phase' = (r.batch in r.reported' implies Stopped else Checked)
   readSame[r]
-  commitSame[r] and r.target' = r.target
   bytesSame
 }
 
@@ -326,10 +322,9 @@ pred remove {
   bytesSame
 }
 
-// Between the staging and the rename, the temporary name is given to another file.
-pred staged[r: Run] { r.phase in Opened + Locked + Verified + Flushed + Looked }
+// The temporary name is given to another file. At any time: outside the span from the staging to the
+// rename it changes nothing that Kerf uses.
 pred swapStaged[r: Run] {
-  staged[r]
   some f: File - r.temp {
     some f.bytes
     r.temp' = f
@@ -344,8 +339,8 @@ pred swapStaged[r: Run] {
 }
 
 pred started[r: Run] { r.phase != Idle or some r.recorded }
+// A run that is killed before it has started never starts.
 pred kill[r: Run] {
-  started[r] and r.phase != Stopped
   stop[r]
   namesSame
   bytesSame
