@@ -11,6 +11,7 @@ Read this file, the [RFC Registry](docs/rfcs/README.md), and [The Living Model](
 ### Iron Law 1 — NO "Accept RFCs by Default" & Non-Circular Basis Irredundancy
 - **No agent may mark an RFC `Accepted` unilaterally.** Every new RFC, CLI subcommand, CLI flag, persisted JSONL schema, or Ring-0 kernel change requires **explicit owner sign-off**.
 - **Basis Admission Gate:** Any proposed command or mode must name a concrete failing workflow in [`docs/basis/tasks.toml`](docs/basis/tasks.toml) (`T01–T24`) over shared non-circular carriers (`<= 32` carriers, modeling real competing tools `taplo`, `yq`, `shfmt`, `ast-grep`, `difftastic`, `rg`, `sd` honestly) that it moves from `FAIL` $\to$ `PASS` at $k \le 3$ **and** pass the **deletion-irredundancy check** (`python3 scripts/check_basis.py` and `tests/basis.rs`: removing **any** owned `kerf_*` subcommand must break **$\ge 1$** task in `T01–T24`).
+- **What the task table shows today:** it is an earlier claim under repair, not evidence, and a pass in it does not show that a command is needed. A proposal also names the task of the decision brief that it serves; the flow's objective checks will replace the table.
 - If `jq`, `duckdb`, Collet (`seam`, `stride pick`, `reel`), `strop`, `tally`, `rg`/`fd`/`sd`, or shell `/dev/fd/*` redirection already composes with `kerf` soundly in $k \le 3$ stages, **refuse the feature**.
 
 ### Iron Law 2 — Reject the Codomain Fallacy; Zero Query DSL, Zero TUI, Zero Heuristics
@@ -76,8 +77,8 @@ Every failure class has **one** authoritative verifier — zero speculative Lean
 | **2** | **Lean 4 (`proofs/`, Charon/Aeneas + `Tauten.Calibrate`)** | Unbounded functional correctness of Ring 0 `kerf-kernel` parallel byte splicing (`K3`: **25 harvested `splicery-splice` theorems**; new theorems added only if a genuine Ring-0 invariant emerges post-codec validation) | Zero `sorry`/`native_decide`/`bv_decide`; axioms $\subseteq \{\text{propext}, \text{Classical.choice}, \text{Quot.sound}\}$; `CALIBRATE_SUMMARY ... failures=0` in **`< 2 min`** |
 | **3** | **Surgical `#[cfg(kani)]` + 7 `cargo fuzz` Targets** | `LineIndex` CRLF/`E0106` & `SpanRuns` (`K1`), `balanced(...)` & `regex-automata` linear steps (`K2`), Tree-Context $C_G[\cdot]$ anti-injection & YAML `E0505` (`K4`), token-stream `--classify` soundness against `/ *p` $\to$ `/*p` & ASI traps (`K5`), `--root` path norm | Zero panics/OOB/quadratic blowups; 100% refusal of sibling/heredoc/anchor injections & token-fusing mutations |
 | **4** | **Differential Consumer Suites (`H5`) + `MemFs::explore_cuts`** | Parser/splice agreement against real downstream consumers (`toml`/Cargo, `serde_json`, `pulldown-cmark`, `bash -n`/`shfmt`, `saphyr`/YAML 1.2) + native-Linux single-file power-loss atomicity & `O_NOFOLLOW` traversal (`H1`) | 100% differential corpus agreement; exhaustive `MemFs::explore_cuts` yields `{B_old, B_new}` only; `no_change` performs `0` writes |
-| **5** | **Alloy 6 Relational Spec (`models/relational/KerfSpliceContext.als`)** | Bounded SAT verification of hole-plugged Tree-Context AST isomorphism $C_G[\cdot]$ (`ReplaceNode`/`InsertChild`/`DeleteNode` + YAML `&anchor` `E0505`, `K4`), non-trivia token-stream vs whitespace-fusion `--classify` (`K5`), and `--root` + component-wise `O_NOFOLLOW` directory-graph walk (`K3`) | All assertions `UNSAT` (0 counterexamples), non-vacuity `Probe*` runs `SAT`, and all 3 `Mutant_*` negative controls `SAT` (counterexample found) |
-| **6** | **Executable Basis Gate (`scripts/check_basis.py` & `tests/basis.rs`)** | Non-circular workflow completeness across `T01–T24` at $k \le 3$ (29 shared carriers, 7 real competitors) + deletion irredundancy across all 8 CLI subcommands | `0/24 -> 10/24 (M3) -> 24/24 (M4/M5)`; removing any owned `kerf_*` subcommand breaks **$\ge 1$** task |
+| **5** | **Alloy 6 Relational Spec (`models/relational/KerfSpliceContext.als`)** | **Earlier claim under repair, not evidence; the flow's objective checks will replace it.** Bounded SAT verification of hole-plugged Tree-Context AST isomorphism $C_G[\cdot]$ (`ReplaceNode`/`InsertChild`/`DeleteNode` + YAML `&anchor` `E0505`, `K4`), non-trivia token-stream vs whitespace-fusion `--classify` (`K5`), and `--root` + component-wise `O_NOFOLLOW` directory-graph walk (`K3`) | All assertions `UNSAT` (0 counterexamples), non-vacuity `Probe*` runs `SAT`, and all 3 `Mutant_*` negative controls `SAT` (counterexample found) |
+| **6** | **Executable Basis Gate (`scripts/check_basis.py` & `tests/basis.rs`)** | **The task table is an earlier claim under repair, not evidence; the flow's objective checks will replace it.** Non-circular workflow completeness across `T01–T24` at $k \le 3$ (29 shared carriers, 7 real competitors) + deletion irredundancy across all 8 CLI subcommands | `0/24 -> 10/24 (M3) -> 24/24 (M4/M5)`; removing any owned `kerf_*` subcommand breaks **$\ge 1$** task |
 
 *(TLA+/TLC and Loom are intentionally omitted: `kerf` has zero background daemons, zero multi-process lock protocols, and zero lock-free atomic CAS concurrency.)*
 
@@ -91,7 +92,22 @@ Every failure class has **one** authoritative verifier — zero speculative Lean
 
 ## 4. Diagnostics, Workflow & The Survival Rule
 
-- **Spec $\to$ Proof/Oracle $\to$ Code:** Update the governing contract in `docs/rfcs/` and `docs/model/` first, keep Ring-0 proofs calibrated in `proofs/` (`Audit.lean`), and gate every Ring-1 codec with its `H5` differential consumer suite and `T01–T24` tests.
+- **Flow $\to$ Spec $\to$ Proof/Oracle $\to$ Code:** Start at the step that the project flow (below) gives the change. Update the governing contract in `docs/rfcs/` and `docs/model/` first, name the brief task it serves and the charter objectives it touches, keep Ring-0 proofs calibrated in `proofs/` (`Audit.lean`), and gate every Ring-1 codec with its `H5` differential consumer suite and `T01–T24` tests. `KerfSpliceContext.als`, its mutants and the `T01–T24` table are earlier claims under repair, not evidence.
 - **Canonical Diagnostic Codes (`E0101–E0601`):** Every user-visible refusal is a structured `Diagnostic` from RFC 4 §3 with a permanent code, root-file byte span, actionable help line, and golden stderr + JSON fixtures enforced by `every_code`.
-- **The Survival Rule:** An artifact stays in the repository only if it is (1) a machine-checked proof about shipped code, (2) a test guarding user-visible behavior, differential consumer parity, or `T01–T24` basis completeness, or (3) a counterexample/fuzz corpus input that calibrates a check or caught a real bug.
+- **The Survival Rule:** An artifact stays in the repository only if it is (1) a machine-checked proof about shipped code, (2) a test guarding user-visible behavior, differential consumer parity, or `T01–T24` basis completeness, (3) a counterexample/fuzz corpus input that calibrates a check or caught a real bug, or (4) a document the owner signs: the decision brief, the world charter, and accepted RFCs (drafts of these stay while they await the owner). The design inventory is a dated snapshot and is not maintained.
 - **Zero-Leftover Decommissioning:** Evolve in place; delete superseded code paths, error codes, fixtures, and spec prose in the same PR.
+
+### The Project Flow
+
+`kerf` follows the flow of the tauten repository, from "why build it" to proved code and back. The method and its skills live there, under `skills/`: `project-flow`, `world-charter`, `objective-check`, `rust-architecture`, and `second-opinion` (on `main`; not in a release yet). `skills/project-flow` says which step a piece of work is at: read it before new work.
+
+| Document | Where | Status |
+| :--- | :--- | :--- |
+| Decision brief | [docs/decision-brief.md](docs/decision-brief.md) | Draft, awaiting the owner |
+| Inventory | [docs/world-inventory.md](docs/world-inventory.md) | Snapshot of the design at `47b3dd4`; not maintained |
+| World charter | [docs/world-charter.md](docs/world-charter.md) | Draft, awaiting the owner |
+| Seam ledger | `docs/family/seam-ledger.md` in the tally repository | Shared by tally, haft and kerf |
+
+- **Never** record a proposal as the owner's answer.
+- **Never** accept an RFC.
+- **Never** remove a feature on your own.
