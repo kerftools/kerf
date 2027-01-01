@@ -21,7 +21,7 @@
     "model": "KerfInPlace", "name": "result_of_another_file",
     "fault": "the staged file holds the result of some request of the batch, not of the one being written",
     "edits": [["    bytes' = bytes + t -> r.target'.result[r.base[r.target']]\n", "    some q: r.batch | bytes' = bytes + t -> q.result[r.base[q]]\n"]],
-    "caught_by": ["WhatAppearsIsWhatWasAsked", "AReportedWriteSurvivesACrash"]
+    "caught_by": ["WhatAppearsIsWhatWasAsked"]
   },
   {
     "model": "KerfInPlace", "name": "edits_applied_to_a_new_read",

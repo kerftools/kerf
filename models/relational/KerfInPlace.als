@@ -438,14 +438,14 @@ assert AStaleBatchWritesNothing {
 }
 
 // These scopes are small because the referee repeats them hundreds of times: two Kerfs that have both
-// looked and both rename (10 states), or one Kerf that writes one file and crashes (8). They are not
+// looked and both rename (11 states), or one Kerf that writes one file and crashes (8). They are not
 // the evidence for the design. That is `calibrate.py --deep`, which runs the same checks with three
 // Kerfs, three requests, two paths, five files and 12 states. A trace of n states covers the shorter
 // ones, because nothing may happen in a step. An earlier form of `OnlyTheLastGapIsOpen` had no
 // counterexample with 9 states and one with 12.
-check LockTakersNeverLoseAWrite for 3 but 2 Run, 2 Request, 1 Path, 4 File, 10..10 steps expect 0
-check OnlyTheLastGapIsOpen for 3 but 2 Run, 2 Request, 1 Path, 4 File, 10..10 steps expect 0
-check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 2 Request, 1 Path, 4 File, 10..10 steps expect 0
+check LockTakersNeverLoseAWrite for 3 but 2 Run, 2 Request, 1 Path, 4 File, 11..11 steps expect 0
+check OnlyTheLastGapIsOpen for 3 but 2 Run, 2 Request, 1 Path, 4 File, 11..11 steps expect 0
+check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 2 Request, 1 Path, 4 File, 11..11 steps expect 0
 check AsWrittenTheGapStartsAtTheOpening for 3 but 2 Run, 2 Request, 1 Path, 4 File, 7..7 steps expect 0
 check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 2 Request, 2 Path, 4 File, 7..7 steps expect 0
 check ACrashLeavesAWholeFile for 3 but 2 Run, 2 Request, 1 Path, 4 File, 8..8 steps expect 0
