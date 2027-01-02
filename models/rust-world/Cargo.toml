@@ -1,0 +1,17 @@
+[package]
+name = "kerf-in-place-world"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Executable hostile-filesystem world for kerf's splice --in-place protocol"
+
+[dependencies]
+rustix = { version = "1.1", features = ["fs", "process"] }
+sha2 = "0.10"
+
+[dev-dependencies]
+proptest = "1.11"
+tempfile = "3.22"
+
+[lints.rust]
+unsafe_code = "forbid"
