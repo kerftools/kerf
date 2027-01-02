@@ -319,3 +319,152 @@ pub fn drive_run_to_terminal(
         ))
     }
 }
+
+/// Observed fact line matching `froe --facts <facts.jsonl>` schema:
+/// `{"verb":"...","observed_writes":["..."],"observed_atomic_groups":[["..."]],"evidence":"..."}`
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FroeFactRecord {
+    pub verb: String,
+    pub observed_writes: Vec<String>,
+    pub observed_atomic_groups: Vec<Vec<String>>,
+    pub evidence: String,
+}
+
+impl FroeFactRecord {
+    /// Serialize as one deterministic compact JSONL record (RFC 8259 compliant, zero extra deps).
+    #[must_use]
+    pub fn to_jsonl_line(&self) -> String {
+        fn esc(s: &str) -> String {
+            let mut out = String::with_capacity(s.len() + 2);
+            out.push('"');
+            for ch in s.chars() {
+                match ch {
+                    '"' => out.push_str("\\\""),
+                    '\\' => out.push_str("\\\\"),
+                    '\n' => out.push_str("\\n"),
+                    '\r' => out.push_str("\\r"),
+                    '\t' => out.push_str("\\t"),
+                    c if (c as u32) < 0x20 => {
+                        use std::fmt::Write as _;
+                        let _ = write!(&mut out, "\\u{:04x}", c as u32);
+                    }
+                    c => out.push(c),
+                }
+            }
+            out.push('"');
+            out
+        }
+
+        let writes = self
+            .observed_writes
+            .iter()
+            .map(|w| esc(w))
+            .collect::<Vec<_>>()
+            .join(",");
+        let groups = self
+            .observed_atomic_groups
+            .iter()
+            .map(|g| {
+                let inner = g.iter().map(|p| esc(p)).collect::<Vec<_>>().join(",");
+                format!("[{inner}]")
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            "{{\"verb\":{},\"observed_writes\":[{writes}],\"observed_atomic_groups\":[{groups}],\"evidence\":{}}}",
+            esc(&self.verb),
+            esc(&self.evidence),
+        )
+    }
+}
+
+/// Derive a `FroeFactRecord` directly from crash-cut exploration of a single-run `WorldState`:
+/// cuts every intermediate step with `SystemCrash(DropAllUnflushed)` to observe which paths
+/// are actually written and which subsets transition atomically (per-file atomic, NOT cross-file).
+#[must_use]
+pub fn observe_froe_fact_from_crash_cuts(
+    verb: &str,
+    initial: &WorldState,
+    evidence: &str,
+) -> FroeFactRecord {
+    use std::collections::BTreeSet;
+
+    let mut run_state = initial.clone();
+    let mut written_paths = BTreeSet::new();
+    let mut crash_states: Vec<Vec<(String, Option<Vec<u8>>)>> = Vec::new();
+    let target_paths: Vec<String> = initial
+        .runs
+        .first()
+        .map(|r| r.batch.iter().map(|b| b.rel_path.clone()).collect())
+        .unwrap_or_default();
+
+    for _ in 0..80 {
+        let mut crashed = run_state.clone();
+        crashed.apply(&WorldAction::SystemCrash(CrashPolicy::DropAllUnflushed));
+        let snap: Vec<(String, Option<Vec<u8>>)> = target_paths
+            .iter()
+            .map(|p| (p.clone(), crashed.fs.read_live_in_root(p)))
+            .collect();
+        crash_states.push(snap);
+
+        if run_state.runs.first().is_none_or(|r| r.is_terminal()) {
+            break;
+        }
+        let _ = run_state.apply(&WorldAction::KerfStep(0));
+    }
+
+    if let Some(run) = run_state.runs.first() {
+        for rep in &run.reports {
+            if rep.written {
+                written_paths.insert(rep.path.clone());
+            }
+        }
+    }
+
+    // Group written paths that ALWAYS flip together across every crash cut;
+    // paths that can appear written while another written path is still old are in separate groups!
+    let written_vec: Vec<String> = written_paths.iter().cloned().collect();
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    for path in &written_vec {
+        let initial_bytes = initial.fs.read_live_in_root(path);
+        let pattern: Vec<bool> = crash_states
+            .iter()
+            .map(|snap| {
+                snap.iter()
+                    .find(|(p, _)| p == path)
+                    .map(|(_, b)| *b != initial_bytes)
+                    .unwrap_or(false)
+            })
+            .collect();
+
+        let mut placed = false;
+        for group in &mut groups {
+            let rep_path = &group[0];
+            let rep_init = initial.fs.read_live_in_root(rep_path);
+            let rep_pattern: Vec<bool> = crash_states
+                .iter()
+                .map(|snap| {
+                    snap.iter()
+                        .find(|(p, _)| p == rep_path)
+                        .map(|(_, b)| *b != rep_init)
+                        .unwrap_or(false)
+                })
+                .collect();
+            if pattern == rep_pattern {
+                group.push(path.clone());
+                placed = true;
+                break;
+            }
+        }
+        if !placed {
+            groups.push(vec![path.clone()]);
+        }
+    }
+
+    FroeFactRecord {
+        verb: verb.to_string(),
+        observed_writes: written_vec,
+        observed_atomic_groups: groups,
+        evidence: evidence.to_string(),
+    }
+}

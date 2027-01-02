@@ -14,7 +14,8 @@ use kerf_in_place_world::edit_sets::{
     scan_non_contiguous_blockquote, scan_record_to_splice_req,
 };
 use kerf_in_place_world::explorer::{
-    AdversaryBudget, drive_run_to_terminal, explore_bfs, explore_dfs, run_schedule,
+    AdversaryBudget, drive_run_to_terminal, explore_bfs, explore_dfs,
+    observe_froe_fact_from_crash_cuts, run_schedule,
 };
 use kerf_in_place_world::memfs::{ActorId, CrashPolicy, IoFaults, MemFs};
 use kerf_in_place_world::protocol::{BatchTarget, KerfRun, Phase, ProtocolConfig};
@@ -1436,4 +1437,72 @@ fn positive_reachability_2_and_3_file_batches_and_crash_recovery() {
         Some(&b"v = 10\n"[..])
     );
     assert!(w3.check_invariants(CheckOptions::default()).is_empty());
+}
+
+#[test]
+fn froe_facts_jsonl_emission_from_crash_cuts() {
+    // 1. Two-file batch: crash cuts observe BOTH files written, in SEPARATE per-file atomic groups
+    //    (matching RFC 4 §4.2(5): per-file atomic, NOT cross-file transactional!).
+    let (fs, ha, hb) = seed_two_files();
+    let batch_world = WorldState::new(
+        fs.clone(),
+        vec![KerfRun::new(
+            1,
+            100,
+            ProtocolConfig::repaired(),
+            vec![
+                BatchTarget {
+                    rel_path: "a.toml".into(),
+                    expected_sha256: Some(ha.clone()),
+                    new_bytes: b"a = 1\n".to_vec(),
+                },
+                BatchTarget {
+                    rel_path: "b.toml".into(),
+                    expected_sha256: Some(hb),
+                    new_bytes: b"b = 1\n".to_vec(),
+                },
+            ],
+        )],
+    );
+    let fact_batch = observe_froe_fact_from_crash_cuts(
+        "splice --in-place",
+        &batch_world,
+        "models/rust-world crash-cut exploration (2-file batch)",
+    );
+    assert_eq!(fact_batch.observed_writes, vec!["a.toml", "b.toml"]);
+    assert_eq!(
+        fact_batch.observed_atomic_groups,
+        vec![vec!["a.toml".to_string()], vec!["b.toml".to_string()]]
+    );
+    let jsonl = fact_batch.to_jsonl_line();
+    assert_eq!(
+        jsonl,
+        r#"{"verb":"splice --in-place","observed_writes":["a.toml","b.toml"],"observed_atomic_groups":[["a.toml"],["b.toml"]],"evidence":"models/rust-world crash-cut exploration (2-file batch)"}"#
+    );
+
+    // 2. `no_change` batch: crash cuts observe ZERO writes and ZERO atomic groups!
+    let nc_world = WorldState::new(
+        fs,
+        vec![KerfRun::new(
+            1,
+            100,
+            ProtocolConfig::repaired(),
+            vec![BatchTarget {
+                rel_path: "a.toml".into(),
+                expected_sha256: Some(ha),
+                new_bytes: b"a = 0\n".to_vec(),
+            }],
+        )],
+    );
+    let fact_nc = observe_froe_fact_from_crash_cuts(
+        "splice --in-place (no_change)",
+        &nc_world,
+        "models/rust-world crash-cut exploration (no_change)",
+    );
+    assert!(fact_nc.observed_writes.is_empty());
+    assert!(fact_nc.observed_atomic_groups.is_empty());
+    assert_eq!(
+        fact_nc.to_jsonl_line(),
+        r#"{"verb":"splice --in-place (no_change)","observed_writes":[],"observed_atomic_groups":[],"evidence":"models/rust-world crash-cut exploration (no_change)"}"#
+    );
 }
