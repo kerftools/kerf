@@ -4,7 +4,7 @@
  * Normative text: docs/rfcs/2026-12-31-kernel-splice-and-verification.md (RFC 2) section 3, items
  *                 7 to 9 and 18; docs/rfcs/2026-12-31-builtin-codecs-and-micro-grammars.md (RFC 3)
  *                 section 5.3 for the merge.
- * Objectives:     docs/world-charter.md, O2, accepted as proposed on 1 January 2027. D4 is
+ * Objectives:     docs/world-charter.md, O2 and the filter half of O3, accepted as proposed on 1 January 2027. D4 is
  *                 contested, so it stays open and every link is `provisional`: the proposed D4(b)
  *                 is in force until the owner answers. Both (a) and (b) are modelled.
  * Run with:       models/relational/calibrate.py
@@ -25,14 +25,17 @@
  * DECISION D4: two insertions at one offset
  *   As written: always refused.
  *   `StatedOrder` exists: refused unless the two edits state their order (`rank`). NO DOCUMENT HAS
- *     THIS; it is the option that the charter proposes.
+ *     THIS; it is the option that the charter proposes. The request of RFC 4 section 2.2 has no such
+ *     field, and the core that Kerf plans to copy refuses them always (`compatible`).
+ *     It does not serve a merge by itself: `Limit_MergeThatChangesTheLastKeyAndAddsOne`.
  *   Line order decides: the third option; it is a planted fault in mutants.json.
  *
  * NAMES  `Edit`, `Edit set`, `Found place` as in the charter; ledger rows E7 and E8.
  *
  * WHAT EACH RESTRICTION IS
  *   The design: `Sort`, `Validate`, `Render` (RFC 2 section 3), `MergeLowering` (RFC 3 section 5.3).
- *   What the words mean: `Spans` (a span does not end before it starts).
+ *   Nothing limits what the caller sends: also a span that ends before it starts, and no hash. Each has
+ *   its refusal.
  *   Charter: S-4, the same edit sent twice is two edits, and a conflict.
  *   Search bounds: the numbers on the commands. None of these is an assumption about the world.
  *
@@ -40,10 +43,8 @@
  *   - The bytes themselves: bounds, cuts inside a character or inside a line end, sizes, `pieces`.
  *   - Syntax: no tree, so nothing about context equality (K4), anchors (X5), the comma of a list (X3)
  *     or formatting-only verdicts (K5).
- *   - Objective O3. Its consumer, Tally, has no text that reads a found place (ledger rows C1, C2,
- *     C4) and contradicts the use of a formatting verdict (C3). Read against Kerf, Tally accepts
- *     none of these records; an assert would test an invention of this file. The filter (V23) is in
- *     no Kerf document.
+ *   - The first half of objective O3, records for Tally: NOT COVERED, issue #17. The second half, the
+ *     filter, is checked below, and so is charter F-3, a found place in pieces.
  */
 module KerfEditSets
 
@@ -58,15 +59,34 @@ sig Line {}
 
 sig Edit {
   lo, hi: one Offset,                   // [lo, hi)
-  rank: lone Line                       // the stated order, only read if StatedOrder exists
+  rank: lone Line,                      // the stated order, only read if StatedOrder exists. NOT A FIELD
+                                        // of the request (RFC 4 section 2.2)
+  from: lone Place                      // the found place it was made from. Not a field of it either
 }
-fact Spans { all e: Edit | off/lte[e.lo, e.hi] }
+// The caller may send any two numbers, also a span that ends before it starts.
+pred backward[e: Edit] { off/lt[e.hi, e.lo] }
 
 lone sig StatedOrder {}
 
 // A merge adds a new key to a table as an insertion at the table's one insertion offset (RFC 3, 5.3).
 sig Table { insertAt: one Offset }
 sig NewKey in Edit { table: one Table }
+// A found place, as `scan` and the codecs emit it (RFC 4 section 2.1): the bytes that matched, and one
+// span around them. In a quotation the marks at the start of each line lie in the span and did not match.
+sig Place { found: some Offset }
+fact FoundInTheFile { Place.found in bytesOfFile }
+pred inPieces[p: Place] { some b: bytesOfFile - p.found | some p.found & off/prevs[b] and some p.found & off/nexts[b] }
+// Exists: a place in pieces hands over its pieces and no span, so no edit can be made from it until Tally
+// defines one (charter F-3, "refused"). NO DOCUMENT HAS THIS. Kerf cannot refuse such an edit later: the
+// request has one `span` and nothing that says where it came from.
+lone sig PiecesHaveNoSpan {}
+fact HandOver {
+  all e: Edit, p: e.from {
+    e.lo in p.found and no p.found & off/prevs[e.lo]
+    some off/prev[e.hi] & p.found and no p.found & off/nexts[off/prev[e.hi]]
+    some PiecesHaveNoSpan implies not inPieces[p]
+  }
+}
 fact MergeLowering { all k: NewKey | k.lo = k.table.insertAt and k.hi = k.lo }
 
 one sig End {}
@@ -105,9 +125,12 @@ pred compatible[l, r: Edit] {
   orderStated[l, r] or (off/lte[l.hi, r.lo] and (l.hi = r.lo implies not insertion[l] and not insertion[r]))
 }
 
+// RFC 2 section 3, item 3: a span ends where it starts or later.
+pred inOrder { all e: Edit | off/lte[e.lo, e.hi] }
+
 fact Validate {
   all a: Arrival | a in Accepted iff
-    (startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])
+    (inOrder and startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])
 }
 
 // Copy from where the previous edit ended to where the next one starts; then the rest of the file.
@@ -129,13 +152,22 @@ fun textThenText[a: Arrival]: Edit -> Edit { a.precedes }
 fun byteThenText[a: Arrival]: Offset -> Edit { a.copied + (a.copied).(a.precedes) }
 
 // A conflict, said without the sort and for any two edits, not for neighbours: one byte is named by
-// both; or both insert at one place without stating an order; or one inserts inside or at an end of
-// what the other replaces.
+// both; or both insert at one place and neither comes before the other by its rank; or one inserts inside
+// or at an end of what the other replaces.
+//
+// IT SHARES NO PREDICATE WITH THE MECHANISM, on purpose: no `insertion` (an edit that names no byte
+// inserts) and no `orderStated`. With a shared one, a change to it moves the design and the statement
+// together and no assert sees it. mutants.json plants such a change in both directions, accepting too
+// much and too little, for each of the two.
 fun named[e: Edit]: set Offset { { b: bytesOfFile | off/lte[e.lo, b] and off/lt[b, e.hi] } }
-pred insertsInto[i, e: Edit] { insertion[i] and not insertion[e] and off/lte[e.lo, i.lo] and off/lte[i.lo, e.hi] }
+pred ranked[e1, e2: Edit] {
+  some StatedOrder and some e1.rank and some e2.rank      // `lt` is true of an empty rank
+  line/lt[e1.rank, e2.rank] or line/lt[e2.rank, e1.rank]
+}
+pred insertsInto[i, e: Edit] { no named[i] and some named[e] and off/lte[e.lo, i.lo] and off/lte[i.lo, e.hi] }
 pred conflict[e1, e2: Edit] {
   some named[e1] & named[e2]
-    or (insertion[e1] and insertion[e2] and e1.lo = e2.lo and not orderStated[e1, e2])
+    or (no named[e1] and no named[e2] and e1.lo = e2.lo and not ranked[e1, e2])
     or insertsInto[e1, e2] or insertsInto[e2, e1]
 }
 
@@ -150,6 +182,9 @@ assert OrderOfArrivalDoesNotMatter {
   }
 }
 
+// RFC 2 section 3, item 3. Both designs.
+assert ABackwardSpanIsRefused { (some e: Edit | backward[e]) implies no Accepted }
+
 // O2, "a set that conflicts is refused". Both designs.
 assert AConflictIsRefused {
   (some disj e1, e2: Edit | conflict[e1, e2]) implies no Accepted
@@ -157,8 +192,9 @@ assert AConflictIsRefused {
 
 // The other half: a set without a conflict is accepted, in every order of arrival. The charter does
 // not say it; a tool that refuses everything would pass the rest of this file. Both designs.
+pred nothingWrongWithTheEdits { (no e: Edit | backward[e]) and no disj e1, e2: Edit | conflict[e1, e2] }
 assert ASetWithoutConflictIsAccepted {
-  (no disj e1, e2: Edit | conflict[e1, e2]) implies Arrival in Accepted
+  nothingWrongWithTheEdits implies Arrival in Accepted
 }
 
 // O2: what is accepted does what every one of its edits asks. A byte goes if and only if some edit
@@ -176,18 +212,155 @@ assert AcceptedMeansEveryEditIsDone {
 // O2, decision D4. As written, a merge that adds two keys to one table is refused, always (X2): the
 // charter's task T4 is not served for two keys. With a stated order, a merge that only adds keys is
 // accepted and no byte of the file is lost.
+pred onlyRankedNewKeys {
+  some StatedOrder and Edit = NewKey and all disj k1, k2: NewKey | ranked[k1, k2]
+}
 assert AMergeOfNewKeysNeedsAStatedOrder {
   no StatedOrder implies all disj k1, k2: NewKey | k1.table = k2.table implies no Accepted
-  (some StatedOrder and Edit = NewKey and all disj k1, k2: NewKey | some k1.rank and some k2.rank and k1.rank != k2.rank)
-    implies (Arrival in Accepted and all a: Arrival | kept[a] = bytesOfFile)
+  onlyRankedNewKeys implies (Arrival in Accepted and all a: Arrival | kept[a] = bytesOfFile)
 }
 
+// O2 and O3, charter F-3: an edit made from a found place replaces what was found and nothing else. Only
+// if a place in pieces hands over no span; as written it does not hold, see
+// `Limit_APlaceInPiecesLosesWhatIsBetween`.
+pred rewritten[e: Edit, p: Place, a: Arrival] { a in Accepted and e.from = p and some p }
+assert AnEditFromAPlaceReplacesOnlyWhatWasFound {
+  some PiecesHaveNoSpan implies all e: Edit, p: Place, a: Arrival |
+    rewritten[e, p, a] implies {
+      no kept[a] & p.found
+      all b: bytesOfFile - kept[a] - p.found | some other: Edit - e | b in named[other]
+    }
+}
+
+// ============================================================================
+// The filter: text on standard input, edited text on standard output (charter verb V23, O3, decision D7)
+// ============================================================================
+//
+// NO KERF DOCUMENT HAS THIS VERB. What is modelled is the charter: the edits come separately, carry the
+// hash of the text they were made for, and count from its start (D7(a), provisional).
+// This is the half of O3 that needs no sibling. The other half, that every record Kerf emits for Tally
+// lies within what Tally accepts, needs a text of Tally's that does not exist.
+
+sig Text {}                             // some text, and its hash at once (charter A-2)
+one sig Sent {
+  madeFor: one Text,                    // the text that the offsets of the edits count in. Kerf never
+                                        // sees this, so no assert reads it
+  hash: lone Text                       // what the caller says about that; or nothing
+}
+abstract sig Exit {}
+one sig Done, Refused extends Exit {}
+sig Call {
+  given: one Text,                      // standard input: a file or a selection
+  by: one Arrival,
+  exit: one Exit,
+  prints: lone (Text + Arrival)         // a text as it came, or the result for an arrival on `given`
+}
+
+// Nothing is printed before everything is checked (RFC 2 section 3, RFC 4 section 4.2(3), which say it
+// for files).
+fact Filter {
+  all c: Call {
+    c.exit = Done iff (c.given = Sent.hash and c.by in Accepted)
+    c.prints = (c.exit = Done implies c.by else none)
+  }
+}
+
+pred everyEditIsDone[a: Arrival] {
+  kept[a] = { b: bytesOfFile | no e: Edit | b in named[e] }
+  all b: kept[a], e: Edit | b -> e in byteThenText[a] iff off/lt[b, e.lo]
+}
+
+// O3, the filter: the text comes back changed as asked, or is refused. "As asked": it is the text that
+// the edits name by its hash, and every edit is done. "Refused": the exit says so, and nothing is
+// printed that a caller could take for the answer. A request without a hash names no text.
+assert TheFilterChangesTheTextAsAskedOrRefuses {
+  all c: Call {
+    c.exit = Done implies (c.given = Sent.hash and c.prints in Arrival and everyEditIsDone[c.prints])
+    c.exit = Refused implies no c.prints
+  }
+}
+
+// The other half, which a filter that refuses everything would fail. No charter row says it.
+pred nothingWrong[c: Call] { c.given = Sent.hash and nothingWrongWithTheEdits }
+assert TheFilterRefusesOnlyForAReason { all c: Call | nothingWrong[c] implies c.exit = Done }
+
 // Arrivals do not act on each other, so a scope needs no more of them than the assert names.
-check OrderOfArrivalDoesNotMatter for 5 but 4 Edit, 2 Arrival expect 0
-check AConflictIsRefused for 5 but 4 Edit, 1 Arrival expect 0
-check ASetWithoutConflictIsAccepted for 5 but 4 Edit, 1 Arrival expect 0
-check AcceptedMeansEveryEditIsDone for 5 but 4 Edit, 1 Arrival expect 0
-check AMergeOfNewKeysNeedsAStatedOrder for 5 but 4 Edit, 1 Arrival expect 0
+check OrderOfArrivalDoesNotMatter for 5 but 4 Edit, 2 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check ABackwardSpanIsRefused for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check AConflictIsRefused for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check ASetWithoutConflictIsAccepted for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check AcceptedMeansEveryEditIsDone for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check AMergeOfNewKeysNeedsAStatedOrder for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check AnEditFromAPlaceReplacesOnlyWhatWasFound for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check TheFilterChangesTheTextAsAskedOrRefuses for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check TheFilterRefusesOnlyForAReason for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+
+// ============================================================================
+// The cases: each meets the condition of its assert, in the same scope
+// ============================================================================
+
+run Case_OrderOfArrivalDoesNotMatter_Accepted {
+  some disj a1, a2: Accepted | a1.at != a2.at and #Edit = 4 and some kept[a1]
+} for 5 but 4 Edit, 2 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_OrderOfArrivalDoesNotMatter_Refused {
+  some disj a1, a2: Arrival - Accepted | a1.precedes != a2.precedes
+} for 5 but 4 Edit, 2 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+// Each kind of conflict by itself.
+run Case_ABackwardSpanIsRefused {
+  #Edit = 2 and some Arrival and some e: Edit | backward[e]
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_AConflictIsRefused_OneByte {
+  #Edit = 2 and some Arrival and some disj e1, e2: Edit | some named[e1] & named[e2]
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_AConflictIsRefused_OnePlace {
+  #Edit = 2 and some Arrival and some StatedOrder and some disj e1, e2: Edit |
+    no named[e1] and no named[e2] and e1.lo = e2.lo and e1.rank = e2.rank and some e1.rank
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_AConflictIsRefused_Inside {
+  #Edit = 2 and some Arrival and some disj e1, e2: Edit | insertsInto[e1, e2] and off/lt[e2.lo, e1.lo] and off/lt[e1.lo, e2.hi]
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+// No edit, one, and four: two that touch, and two at one place that state their order.
+run Case_ASetWithoutConflictIsAccepted_None {
+  no Edit and some Arrival
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_ASetWithoutConflictIsAccepted_One {
+  one Edit and some Arrival
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_ASetWithoutConflictIsAccepted_Four {
+  #Edit = 4 and some Arrival and no disj e1, e2: Edit | conflict[e1, e2]
+  some disj e1, e2: Edit | some named[e1] and some named[e2] and e1.hi = e2.lo
+  some disj e1, e2: Edit | no named[e1 + e2] and e1.lo = e2.lo
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+// The same with two edits at one place where one of them is no new key: a merge is not the only caller.
+run Case_ASetWithoutConflictIsAccepted_NoMerge {
+  #Edit = 2 and no NewKey and some Arrival and no disj e1, e2: Edit | conflict[e1, e2]
+  some disj e1, e2: Edit | no named[e1 + e2] and e1.lo = e2.lo
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_AcceptedMeansEveryEditIsDone {
+  #Edit = 3 and some a: Accepted | some kept[a] and some kept[a] & off/prevs[Edit.lo]
+  some e: Edit | no named[e]
+  some e: Edit | some named[e]
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_AMergeOfNewKeysNeedsAStatedOrder_Without {
+  no StatedOrder and some Arrival and some disj k1, k2: NewKey | k1.table = k2.table
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_AMergeOfNewKeysNeedsAStatedOrder_With {
+  onlyRankedNewKeys and some Arrival and #Edit = 3 and one NewKey.table
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_AnEditFromAPlaceReplacesOnlyWhatWasFound {
+  some PiecesHaveNoSpan and some e: Edit, p: Place, a: Arrival | rewritten[e, p, a] and #p.found > 1 and some kept[a]
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+// The same edits, one text that they name and one that they do not.
+run Case_TheFilterChangesTheTextAsAskedOrRefuses {
+  #Edit = 2 and some disj c1, c2: Call | c1.by = c2.by and c1.exit = Done and c2.exit = Refused
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+// No edits: the text comes back as it is, and that is not a refusal.
+run Case_TheFilterRefusesOnlyForAReason_NoEdits {
+  no Edit and some c: Call | nothingWrong[c] and kept[c.prints] = bytesOfFile and some bytesOfFile
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_TheFilterRefusesOnlyForAReason_Edits {
+  #Edit = 3 and some c: Call | nothingWrong[c]
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
 
 // ============================================================================
 // Runs
@@ -253,12 +426,34 @@ run Limit_InsertionAfterAReplacementIsRefused {
   some disj e1, e2: Edit | not insertion[e1] and insertion[e2] and e1.hi = e2.lo and line/lt[e1.rank, e2.rank]
 } for 5 but 4 Edit, 3 Arrival expect 1
 
+// Two edits of a merge: the last key of a table gets a new value, and a new key goes in right after it.
+// Refused, also with a stated order: an insertion may not touch a replacement. So D4(b) does not serve
+// task T4 by itself. If the merge puts everything that it does at one place into ONE edit, neither this
+// nor two new keys need a rank, and the core stays as Splicery has it: an edit holds several pieces.
+run Limit_MergeThatChangesTheLastKeyAndAddsOne {
+  some StatedOrder and #Edit = 2 and some Arrival - Accepted
+  some k: NewKey, e: Edit - NewKey | some named[e] and e.hi = k.table.insertAt and line/lt[e.rank, k.rank]
+} for 5 but 4 Edit, 3 Arrival expect 1
+
 // A found place in two pieces (`span_runs`, N5) has one `span`. An edit made from that span is
 // accepted, and the bytes between the pieces, such as the marks of a quotation, are gone.
 run Limit_APlaceInPiecesLosesWhatIsBetween {
-  some matched: some bytesOfFile, e: Edit, a: Accepted, between: bytesOfFile - matched {
-    e.lo in matched and off/prev[e.hi] in matched
-    all b: matched | off/lte[e.lo, b] and off/lt[b, e.hi]
-    off/lt[e.lo, between] and off/lt[between, e.hi] and between not in kept[a]
-  }
+  no PiecesHaveNoSpan
+  some e: Edit, p: Place, a: Arrival | one Edit and rewritten[e, p, a] and some bytesOfFile - kept[a] - p.found
+} for 5 but 4 Edit, 3 Arrival expect 1
+
+// The editor sends a selection, and the offsets of the edits count in the whole file. The hash says so.
+run Attack_EditsForTheFileSentWithASelection {
+  some c: Call | Sent.hash = Sent.madeFor and c.given != Sent.madeFor and some Edit and c.by in Accepted
+    and c.exit = Refused
+} for 5 but 4 Edit, 3 Arrival expect 1
+
+run Attack_FilterWithoutAHash {
+  no Sent.hash and some c: Call | c.given = Sent.madeFor and c.by in Accepted and c.exit = Refused
+} for 5 but 4 Edit, 3 Arrival expect 1
+
+// The caller hashes the selection and keeps the offsets of the file. Kerf cannot tell, as in
+// `Limit_CallerRefreshedOnlyTheHash` of KerfInPlace.als.
+run Limit_TheCallerHashesTheSelectionAndCountsInTheFile {
+  some c: Call | Sent.hash = c.given and c.given != Sent.madeFor and some Edit and c.exit = Done
 } for 5 but 4 Edit, 3 Arrival expect 1

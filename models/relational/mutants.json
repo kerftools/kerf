@@ -1,27 +1,297 @@
 [
   {
-    "model": "KerfInPlace", "name": "hash_not_compared_again",
-    "fault": "after the lock Kerf trusts the hash of its first read",
-    "edits": [["r.fd = r.recorded[r.target] and hashFits[r] }", "r.fd = r.recorded[r.target] }"]],
-    "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "AsWrittenTheGapStartsAtTheOpening"]
+    "model": "KerfInPlace", "name": "never_Read",
+    "fault": "step without effect: Kerf reads, and the run stays where it is",
+    "edits": [["implies read[r, q]\n", "implies spin[r]\n"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
   },
   {
-    "model": "KerfInPlace", "name": "identity_not_compared",
-    "fault": "after the lock Kerf compares the hash only, not the identity of the file",
-    "edits": [["r.fd = r.recorded[r.target] and hashFits[r] }", "hashFits[r] }"]],
+    "model": "KerfInPlace", "name": "never_Open",
+    "fault": "step without effect: Kerf stages the file and opens it again, and the run stays where it is",
+    "edits": [["present[q] implies open_[r, q]", "present[q] implies spin[r]"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Lock",
+    "fault": "step without effect: Kerf takes the lock, and the run stays where it is",
+    "edits": [["(unlocked[r] implies lock_[r]", "(unlocked[r] implies spin[r]"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Hash",
+    "fault": "step without effect: Kerf compares the hash under the lock, and the run stays where it is",
+    "edits": [["hashFits[r]) implies hash_[r]", "hashFits[r]) implies spin[r]"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Flush",
+    "fault": "step without effect: Kerf flushes under the lock, and the run stays where it is",
+    "edits": [["FlushLocked implies flush[r]", "FlushLocked implies spin[r]"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Look",
+    "fault": "step without effect: Kerf looks a second time, and the run stays where it is",
+    "edits": [["(stillNamed[r] implies look[r]", "(stillNamed[r] implies spin[r]"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Replace",
+    "fault": "step without effect: Kerf renames, and the run stays where it is",
+    "edits": [["PathMoved]) else replace[r]", "PathMoved]) else spin[r]"], ["r.phase = Looked implies replace[r]", "r.phase = Looked implies spin[r]"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Settle",
+    "fault": "step without effect: Kerf finishes a file, and the run stays where it is",
+    "edits": [["r.phase = Renamed implies settle[r]", "r.phase = Renamed implies spin[r]"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_End",
+    "fault": "step without effect: Kerf ends an empty batch, and the run stays where it is",
+    "edits": [["no r.batch implies end[r]", "no r.batch implies spin[r]"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_AskedTwice",
+    "fault": "Kerf sees the reason AskedTwice and does not refuse: it stays where it is",
+    "edits": [["asksTwice[r] implies refuse[r, AskedTwice]", "asksTwice[r] implies spin[r]"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_StaleAtStart",
+    "fault": "Kerf sees the reason StaleAtStart and does not refuse: it stays where it is",
+    "edits": [["else refuse[r, ((no q.hash and no MergeWithoutHash) implies NoHash else StaleAtStart)]", "else ((no q.hash and no MergeWithoutHash) implies refuse[r, NoHash] else spin[r])"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_NoHash",
+    "fault": "Kerf sees the reason NoHash and does not refuse: it stays where it is",
+    "edits": [["else refuse[r, ((no q.hash and no MergeWithoutHash) implies NoHash else StaleAtStart)]", "else ((no q.hash and no MergeWithoutHash) implies spin[r] else refuse[r, StaleAtStart])"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Gone",
+    "fault": "Kerf sees the reason Gone and does not refuse: it stays where it is",
+    "edits": [["else refuse[r, Gone]", "else spin[r]"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_LockHeld",
+    "fault": "Kerf sees the reason LockHeld and does not refuse: it stays where it is",
+    "edits": [["else refuse[r, LockHeld]", "else spin[r]"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Drifted",
+    "fault": "Kerf sees the reason Drifted and does not refuse: it stays where it is",
+    "edits": [["else refuse[r, Drifted]", "else spin[r]"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_PathMoved",
+    "fault": "Kerf sees the reason PathMoved and does not refuse: it stays where it is",
+    "edits": [["else refuse[r, PathMoved]", "else spin[r]"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Refuse",
+    "fault": "step without effect: Kerf refuses, and the run stays where it is",
+    "edits": [["  Now.op = Refuse\n  Now.why = w\n  stop[r]\n  namesSame\n  bytesSame\n", "  spin[r]\n"]],
+    "caught_by": ["EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "asksTwice_always",
+    "fault": "the comparison `asksTwice` is always true",
+    "edits": [["{ some disj q1, q2: r.batch | q1.path = q2.path }", "{ no none }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "asksTwice_never",
+    "fault": "the comparison `asksTwice` is never true",
+    "edits": [["{ some disj q1, q2: r.batch | q1.path = q2.path }", "{ some none }"]],
+    "caught_by": ["ABatchThatNamesOnePathTwiceWritesNothing"]
+  },
+  {
+    "model": "KerfInPlace", "name": "asksTwice_narrowed",
+    "fault": "the comparison `asksTwice` also asks that nothing on the disk waits to be flushed",
+    "edits": [["{ some disj q1, q2: r.batch | q1.path = q2.path }", "{ no Disk.unflushed and (some disj q1, q2: r.batch | q1.path = q2.path) }"]],
+    "caught_by": ["ABatchThatNamesOnePathTwiceWritesNothing"]
+  },
+  {
+    "model": "KerfInPlace", "name": "present_never",
+    "fault": "the comparison `present` is never true",
+    "edits": [["{ some fileAt[q.path] }", "{ some none }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "present_narrowed",
+    "fault": "the comparison `present` also asks that nothing on the disk waits to be flushed",
+    "edits": [["{ some fileAt[q.path] }", "{ no Disk.unflushed and some fileAt[q.path] }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "unlocked_never",
+    "fault": "the comparison `unlocked` is never true",
+    "edits": [["{ no Disk.lock[r.fd] }", "{ some none }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "unlocked_narrowed",
+    "fault": "the comparison `unlocked` also asks that nothing on the disk waits to be flushed",
+    "edits": [["{ no Disk.lock[r.fd] }", "{ no Disk.unflushed and no Disk.lock[r.fd] }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "sameFile_always",
+    "fault": "the comparison `sameFile` is always true",
+    "edits": [["{ r.fd = r.recorded[r.target] }", "{ no none }"]],
     "caught_by": ["TheFileHeldIsTheFileThatWasRead"]
   },
   {
-    "model": "KerfInPlace", "name": "second_look_at_the_open_file",
-    "fault": "the second look compares the open file with the first read, not with what the path names",
-    "edits": [["mayLook[r] and fileAt[r.target.path] = r.fd }", "mayLook[r] and r.recorded[r.target] = r.fd }"]],
+    "model": "KerfInPlace", "name": "sameFile_never",
+    "fault": "the comparison `sameFile` is never true",
+    "edits": [["{ r.fd = r.recorded[r.target] }", "{ some none }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "sameFile_narrowed",
+    "fault": "the comparison `sameFile` also asks that nothing on the disk waits to be flushed",
+    "edits": [["{ r.fd = r.recorded[r.target] }", "{ no Disk.unflushed and r.fd = r.recorded[r.target] }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "hashFits_always",
+    "fault": "the comparison `hashFits` is always true",
+    "edits": [["{ r.half = r.base[r.target].front and r.fd.bytes.back = r.base[r.target].back }", "{ no none }"]],
+    "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "AsWrittenTheGapStartsAtTheOpening"]
+  },
+  {
+    "model": "KerfInPlace", "name": "hashFits_never",
+    "fault": "the comparison `hashFits` is never true",
+    "edits": [["{ r.half = r.base[r.target].front and r.fd.bytes.back = r.base[r.target].back }", "{ some none }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "hashFits_narrowed",
+    "fault": "the comparison `hashFits` also asks that nothing on the disk waits to be flushed",
+    "edits": [["{ r.half = r.base[r.target].front and r.fd.bytes.back = r.base[r.target].back }", "{ no Disk.unflushed and r.half = r.base[r.target].front and r.fd.bytes.back = r.base[r.target].back }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "stillNamed_always",
+    "fault": "the comparison `stillNamed` is always true",
+    "edits": [["{ fileAt[r.target.path] = r.fd }", "{ no none }"]],
     "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "KerfStraysOnlyAfterAnOutsideRename"]
+  },
+  {
+    "model": "KerfInPlace", "name": "stillNamed_never",
+    "fault": "the comparison `stillNamed` is never true",
+    "edits": [["{ fileAt[r.target.path] = r.fd }", "{ some none }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "stillNamed_narrowed",
+    "fault": "the comparison `stillNamed` also asks that nothing on the disk waits to be flushed",
+    "edits": [["{ fileAt[r.target.path] = r.fd }", "{ no Disk.unflushed and fileAt[r.target.path] = r.fd }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "fits_always",
+    "fault": "the comparison `fits` is always true",
+    "edits": [["{\n  some fileAt[q.path]\n  some q.hash implies q.hash = seenAt[q.path] else some MergeWithoutHash\n}", "{ no none }"]],
+    "caught_by": ["LockTakersNeverLoseAWrite", "WhatAppearsIsWhatWasAsked"]
+  },
+  {
+    "model": "KerfInPlace", "name": "fits_never",
+    "fault": "cheat: every file is stale, so Kerf refuses everything",
+    "edits": [["{\n  some fileAt[q.path]\n  some q.hash implies q.hash = seenAt[q.path] else some MergeWithoutHash\n}", "{ some none }"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "fits_narrowed",
+    "fault": "the comparison `fits` also asks that nothing on the disk waits to be flushed",
+    "edits": [["{\n  some fileAt[q.path]\n  some q.hash implies q.hash = seenAt[q.path] else some MergeWithoutHash\n}", "{\n  no Disk.unflushed\n  some fileAt[q.path]\n  some q.hash implies q.hash = seenAt[q.path] else some MergeWithoutHash\n}"]],
+    "caught_by": ["AnUndisturbedRunFinishes"]
+  },
+  {
+    "model": "KerfInPlace", "name": "request_without_a_hash_fits",
+    "fault": "Kerf takes a request without a hash for one that fits, as if the caller had said what it is for",
+    "edits": [["implies q.hash = seenAt[q.path] else some MergeWithoutHash\n", "implies q.hash = seenAt[q.path]\n"]],
+    "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "AsWrittenTheGapStartsAtTheOpening", "WhatAppearsIsWhatWasAsked", "EveryFileIsReadBeforeTheFirstWrite"]
   },
   {
     "model": "KerfInPlace", "name": "lock_shared",
     "fault": "the lock is a shared one, so a second Kerf gets it too",
-    "edits": [["r.phase = Opened and no Disk.lock[r.fd] }", "r.phase = Opened }"], ["  var lock: File -> lone Run ", "  var lock: File -> Run "]],
+    "edits": [["{ no Disk.lock[r.fd] }", "{ no none }"], ["  var lock: File -> lone Run ", "  var lock: File -> Run "]],
     "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "KerfStraysOnlyAfterAnOutsideRename"]
+  },
+  {
+    "model": "KerfInPlace", "name": "second_look_at_the_open_file",
+    "fault": "the second look compares the open file with the first read, not with what the path names",
+    "edits": [["{ fileAt[r.target.path] = r.fd }", "{ r.recorded[r.target] = r.fd }"]],
+    "caught_by": ["LockTakersNeverLoseAWrite", "OnlyTheLastGapIsOpen", "KerfStraysOnlyAfterAnOutsideRename"]
+  },
+  {
+    "model": "KerfInPlace", "name": "directory_not_flushed",
+    "fault": "Kerf reports the write without fsync of the directory",
+    "edits": [["  Now.op = Settle\n  flushName[r.target.path]\n", "  Now.op = Settle\n  Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone\n"]],
+    "caught_by": ["AReportedWriteSurvivesACrash"]
+  },
+  {
+    "model": "KerfInPlace", "name": "name_not_flushed_before_the_look",
+    "fault": "the step before the second look flushes the locked file, but not the directory",
+    "edits": [["  Now.op = Flush\n  flushName[r.target.path]\n", "  Now.op = Flush\n  Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone\n"]],
+    "caught_by": ["ACrashLeavesTheOldFileOrTheNewOne"]
+  },
+  {
+    "model": "KerfInPlace", "name": "lock_kept_after_the_report",
+    "fault": "Kerf goes on to its next file without letting go of the lock",
+    "edits": [["  Disk.names' = Disk.names\n  Disk.lock' = Disk.lock - File -> r\n", "  Disk.names' = Disk.names\n  lockSame\n"]],
+    "caught_by": ["ALockEndsWithItsFile"]
+  },
+  {
+    "model": "KerfInPlace", "name": "looks_again_and_again",
+    "fault": "cheat: Kerf takes the lock and then looks at the path again and again",
+    "edits": [["  r.phase' = Looked\n", "  r.phase' = r.phase\n"]],
+    "caught_by": ["AnUndisturbedRunFinishes", "EveryRunEnds"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Overwrite",
+    "fault": "the outside is weaker, which no check can see: nobody writes into a file",
+    "edits": [["    Now.op = Overwrite implies overwrite\n", "    Now.op != Overwrite\n"]],
+    "caught_by": ["Attack_OverwrittenBeforeTheLock"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_SaveByRename",
+    "fault": "the outside is weaker, which no check can see: nobody saves by rename",
+    "edits": [["    Now.op = SaveByRename implies saveByRename\n", "    Now.op != SaveByRename\n"]],
+    "caught_by": ["Attack_SavedByRenameBeforeTheOpening"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Remove",
+    "fault": "the outside is weaker, which no check can see: nobody removes a file",
+    "edits": [["    Now.op = Remove implies remove\n", "    Now.op != Remove\n"]],
+    "caught_by": ["Attack_RemovedBeforeTheOpening"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_SwapStaged",
+    "fault": "the outside is weaker, which no check can see: nobody takes the temporary name",
+    "edits": [["    Now.op = SwapStaged implies swapStaged[Now.who]\n", "    Now.op != SwapStaged\n"]],
+    "caught_by": ["Limit_StagedNameIsGivenToAnotherFile"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Kill",
+    "fault": "the outside is weaker, which no check can see: no Kerf is killed",
+    "edits": [["    Now.op = Kill implies kill[Now.who]\n", "    Now.op != Kill\n"]],
+    "caught_by": ["Attack_KilledKerfLeavesNoLock"]
+  },
+  {
+    "model": "KerfInPlace", "name": "never_Crash",
+    "fault": "the outside is weaker, which no check can see: the system never crashes",
+    "edits": [["    Now.op = Crash implies crash\n", "    Now.op != Crash\n"]],
+    "caught_by": ["Attack_CrashWhileAFileIsStaged"]
   },
   {
     "model": "KerfInPlace", "name": "result_of_another_file",
@@ -42,22 +312,10 @@
     "caught_by": ["ACrashLeavesAWholeFile", "ACrashLeavesTheOldFileOrTheNewOne"]
   },
   {
-    "model": "KerfInPlace", "name": "directory_not_flushed",
-    "fault": "Kerf reports the write without fsync of the directory",
-    "edits": [["  canSettle[r]\n  flushName[r.target.path]\n", "  canSettle[r]\n  Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone\n"]],
-    "caught_by": ["AReportedWriteSurvivesACrash"]
-  },
-  {
     "model": "KerfInPlace", "name": "old_file_unlinked_first",
     "fault": "Kerf replaces by removing the old name and then adding the new one, so a crash can find neither",
     "edits": [["  Disk.mayBeGone' = Disk.mayBeGone\n  r.phase' = Renamed\n", "  Disk.mayBeGone' = Disk.mayBeGone + r.target.path\n  r.phase' = Renamed\n"]],
     "caught_by": ["ACrashLeavesAWholeFile", "ACrashLeavesTheOldFileOrTheNewOne"]
-  },
-  {
-    "model": "KerfInPlace", "name": "name_not_flushed_before_the_look",
-    "fault": "the step before the second look flushes the locked file, but not the directory",
-    "edits": [["  canFlush[r]\n  flushName[r.target.path]\n", "  canFlush[r]\n  Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone\n"]],
-    "caught_by": ["ACrashLeavesTheOldFileOrTheNewOne"]
   },
   {
     "model": "KerfInPlace", "name": "writes_before_all_are_read",
@@ -66,28 +324,10 @@
     "caught_by": ["EveryFileIsReadBeforeTheFirstWrite"]
   },
   {
-    "model": "KerfInPlace", "name": "lock_kept_after_the_report",
-    "fault": "Kerf goes on to its next file without letting go of the lock",
-    "edits": [["  Disk.names' = Disk.names\n  Disk.lock' = Disk.lock - File -> r\n", "  Disk.names' = Disk.names\n  lockSame\n"]],
-    "caught_by": ["ALockEndsWithItsFile"]
-  },
-  {
     "model": "KerfInPlace", "name": "reported_before_the_rename",
     "fault": "Kerf reports a file when it has staged it",
-    "edits": [["  readSame[r]\n  r.reported' = r.reported\n  namesSame\n  lockSame\n  Foreign' = Foreign\n}\n\n// (4) Lock", "  readSame[r]\n  r.reported' = r.reported + r.target'\n  namesSame\n  lockSame\n  Foreign' = Foreign\n}\n\n// (4) Lock"]],
+    "edits": [["  readSame[r]\n  r.reported' = r.reported\n  namesSame\n  lockSame\n  historySame\n}\n\n// (4) Lock", "  readSame[r]\n  r.reported' = r.reported + r.target'\n  namesSame\n  lockSame\n  historySame\n}\n\n// (4) Lock"]],
     "caught_by": ["AReportedWriteHappened"]
-  },
-  {
-    "model": "KerfInPlace", "name": "two_requests_for_one_path",
-    "fault": "a batch may hold two requests for one path; the first write makes the second one stale",
-    "edits": [["  all r: Run, disj q1, q2: r.batch | q1.path != q2.path\n", "  some Run\n"]],
-    "caught_by": ["AnUndisturbedRunFinishes"]
-  },
-  {
-    "model": "KerfInPlace", "name": "cheat_never_replaces",
-    "fault": "cheat: Kerf does everything but the rename, and waits",
-    "edits": [["pred canReplace[r: Run] { r.phase = (some SecondLook implies Looked else Verified) }", "pred canReplace[r: Run] { no r.batch and r.phase = (some SecondLook implies Looked else Verified) }"]],
-    "caught_by": ["ARunIsNeverStuck"]
   },
   {
     "model": "KerfInPlace", "name": "cheat_reports_without_replacing",
@@ -96,16 +336,76 @@
     "caught_by": ["AReportedWriteHappened"]
   },
   {
-    "model": "KerfInPlace", "name": "cheat_keeps_the_lock_for_ever",
-    "fault": "cheat: Kerf takes the lock and then looks at the path again and again",
-    "edits": [["  r.phase' = Looked\n", "  r.phase' = r.phase\n"]],
+    "model": "KerfInPlace", "name": "stops_after_the_first_file",
+    "fault": "Kerf ends its run when one file of the batch is written",
+    "edits": [["  r.phase' = (r.batch in r.reported' implies Stopped else Checked)\n", "  r.phase' = Stopped\n"]],
     "caught_by": ["AnUndisturbedRunFinishes"]
   },
   {
-    "model": "KerfInPlace", "name": "cheat_refuses_everything",
-    "fault": "cheat: Kerf always finds a reason to refuse",
-    "edits": [["  some w: Why | mayRefuse[r, w]\n  stop", "  r.phase != Stopped\n  stop"]],
-    "caught_by": ["AnUndisturbedRunFinishes"]
+    "model": "KerfInPlace", "name": "damages_a_file_that_an_outsider_touched",
+    "fault": "the rename leaves other bytes in the staged file, but only if an outsider has touched it",
+    "edits": [["  onlyPhase[r]\n  lockSame\n  bytesSame\n}\n\n// (4) Flush the directory", "  onlyPhase[r]\n  lockSame\n  Disk.unflushed' = Disk.unflushed and historySame and some r.temp.bytes'\n  all f: File | (f != r.temp or no Outside.left[f]) implies f.bytes' = f.bytes\n}\n\n// (4) Flush the directory"]],
+    "caught_by": ["WhatAppearsIsWhatWasAsked", "AReportedWriteHappened"]
+  },
+  {
+    "model": "KerfInPlace", "name": "locked_file_not_flushed",
+    "fault": "the step before the second look flushes the directory, but not the locked file",
+    "edits": [["  Disk.unflushed' = Disk.unflushed - r.fd\n", "  Disk.unflushed' = Disk.unflushed\n"]],
+    "caught_by": ["ACrashLeavesAWholeFile", "ACrashLeavesTheOldFileOrTheNewOne"]
+  },
+  {
+    "model": "KerfEditSets", "name": "backward_span_accepted",
+    "fault": "a span that ends before it starts is taken",
+    "edits": [["pred inOrder { all e: Edit | off/lte[e.lo, e.hi] }", "pred inOrder { no none }"]],
+    "caught_by": ["ABackwardSpanIsRefused"]
+  },
+  {
+    "model": "KerfEditSets", "name": "in_order_narrowed",
+    "fault": "an edit at the very start of the file counts as backward",
+    "edits": [["pred inOrder { all e: Edit | off/lte[e.lo, e.hi] }", "pred inOrder { all e: Edit | off/lte[e.lo, e.hi] and e.lo != off/first }"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted"]
+  },
+  {
+    "model": "KerfEditSets", "name": "starts_always_settled",
+    "fault": "edits that start at one place are never looked at together",
+    "edits": [["pred startsSettled { all disj e1, e2: Edit | e1.lo = e2.lo implies orderStated[e1, e2] }", "pred startsSettled { no none }"]],
+    "caught_by": ["AConflictIsRefused"]
+  },
+  {
+    "model": "KerfEditSets", "name": "starts_settled_narrowed",
+    "fault": "three edits at one place are refused, whatever order they state",
+    "edits": [["pred startsSettled { all disj e1, e2: Edit | e1.lo = e2.lo implies orderStated[e1, e2] }", "pred startsSettled { all disj e1, e2: Edit | e1.lo = e2.lo implies (orderStated[e1, e2] and no lo.(e1.lo) - e1 - e2) }"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted"]
+  },
+  {
+    "model": "KerfEditSets", "name": "compatible_narrowed",
+    "fault": "two replacements may not touch",
+    "edits": [["(off/lte[l.hi, r.lo] and (l.hi = r.lo implies not insertion[l] and not insertion[r]))", "off/lt[l.hi, r.lo]"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted"]
+  },
+  {
+    "model": "KerfEditSets", "name": "compatible_never",
+    "fault": "no two edits go together",
+    "edits": [["  orderStated[l, r] or (off/lte", "  some none and off/lte[l.lo, r.lo] or some none and (off/lte"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted"]
+  },
+  {
+    "model": "KerfEditSets", "name": "past_previous_always",
+    "fault": "the bytes that an edit replaces are copied as well",
+    "edits": [["{ all p: neighbours[a].e | off/lte[p.hi, b] }", "{ no none }"]],
+    "caught_by": ["AcceptedMeansEveryEditIsDone"]
+  },
+  {
+    "model": "KerfEditSets", "name": "past_previous_narrowed",
+    "fault": "the byte right after a replacement is lost",
+    "edits": [["{ all p: neighbours[a].e | off/lte[p.hi, b] }", "{ all p: neighbours[a].e | off/lt[p.hi, b] }"]],
+    "caught_by": ["AcceptedMeansEveryEditIsDone"]
+  },
+  {
+    "model": "KerfEditSets", "name": "in_pieces_narrowed",
+    "fault": "only a gap of two bytes or more counts as a gap",
+    "edits": [["{ some b: bytesOfFile - p.found | some p.found & off/prevs[b] and some p.found & off/nexts[b] }", "{ some b: bytesOfFile - p.found | off/next[b] not in p.found and some p.found & off/prevs[b] and some p.found & off/nexts[b] }"]],
+    "caught_by": ["AnEditFromAPlaceReplacesOnlyWhatWasFound"]
   },
   {
     "model": "KerfEditSets", "name": "line_order_decides",
@@ -147,18 +447,18 @@
     "model": "KerfEditSets", "name": "equal_ranks_accepted",
     "fault": "two insertions that state the same rank count as ordered",
     "edits": [["  some e1.rank and some e2.rank and e1.rank != e2.rank\n", "  some e1.rank and some e2.rank\n"]],
-    "caught_by": ["AcceptedMeansEveryEditIsDone"]
+    "caught_by": ["AcceptedMeansEveryEditIsDone", "AConflictIsRefused"]
   },
   {
     "model": "KerfEditSets", "name": "cheat_refuses_everything",
     "fault": "cheat: no edit set is ever accepted",
-    "edits": [["(startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])", "no a"]],
+    "edits": [["(inOrder and startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])", "no a"]],
     "caught_by": ["ASetWithoutConflictIsAccepted", "AMergeOfNewKeysNeedsAStatedOrder"]
   },
   {
     "model": "KerfEditSets", "name": "cheat_accepts_everything",
     "fault": "cheat: every edit set is accepted",
-    "edits": [["(startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])", "some a"]],
+    "edits": [["(inOrder and startsSettled and all l, r: Edit | l -> r in neighbours[a] implies compatible[l, r])", "some a"]],
     "caught_by": ["AConflictIsRefused"]
   },
   {
@@ -166,5 +466,71 @@
     "fault": "cheat: what is accepted comes back unchanged",
     "edits": [["b -> End in a.copied iff (b in bytesOfFile and all e: Edit | no a.precedes[e] implies off/lte[e.hi, b])", "b -> End in a.copied iff b in bytesOfFile"], ["b -> e in a.copied iff (b in bytesOfFile and off/lt[b, e.lo] and pastPrevious[a, e, b])", "b -> e not in a.copied"]],
     "caught_by": ["AcceptedMeansEveryEditIsDone"]
+  },
+  {
+    "model": "KerfEditSets", "name": "only_new_keys_state_an_order",
+    "fault": "too little: a stated order counts only for the new keys of a merge, not for the insertions of other callers",
+    "edits": [["  some e1.rank and some e2.rank and e1.rank != e2.rank\n", "  some e1.rank and some e2.rank and e1.rank != e2.rank and (e1 + e2) in NewKey\n"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted"]
+  },
+  {
+    "model": "KerfEditSets", "name": "new_keys_state_no_order",
+    "fault": "too little: a stated order does not count for the new keys of a merge",
+    "edits": [["  some e1.rank and some e2.rank and e1.rank != e2.rank\n", "  some e1.rank and some e2.rank and e1.rank != e2.rank and no (e1 + e2) & NewKey\n"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted", "AMergeOfNewKeysNeedsAStatedOrder"]
+  },
+  {
+    "model": "KerfEditSets", "name": "order_counts_without_the_design",
+    "fault": "too much: a rank counts although the design has no stated order",
+    "edits": [["  some StatedOrder and insertion[e1] and insertion[e2]\n", "  insertion[e1] and insertion[e2]\n"]],
+    "caught_by": ["AConflictIsRefused", "AMergeOfNewKeysNeedsAStatedOrder"]
+  },
+  {
+    "model": "KerfEditSets", "name": "only_new_keys_are_insertions",
+    "fault": "too much: an insertion that is no new key passes for a replacement, and may touch its neighbour",
+    "edits": [["pred insertion[e: Edit] { e.lo = e.hi }", "pred insertion[e: Edit] { e.lo = e.hi and e in NewKey }"]],
+    "caught_by": ["AConflictIsRefused"]
+  },
+  {
+    "model": "KerfEditSets", "name": "every_edit_is_an_insertion",
+    "fault": "too little: a replacement passes for an insertion, and may touch nothing",
+    "edits": [["pred insertion[e: Edit] { e.lo = e.hi }", "pred insertion[e: Edit] { some e.lo }"]],
+    "caught_by": ["ASetWithoutConflictIsAccepted"]
+  },
+  {
+    "model": "KerfEditSets", "name": "place_in_pieces_hands_over_a_span",
+    "fault": "an edit can be made from a found place in pieces, over everything between them",
+    "edits": [["    some PiecesHaveNoSpan implies not inPieces[p]\n", "    some p.found\n"]],
+    "caught_by": ["AnEditFromAPlaceReplacesOnlyWhatWasFound"]
+  },
+  {
+    "model": "KerfEditSets", "name": "filter_does_not_compare_the_hash",
+    "fault": "the filter applies the edits to whatever text it is given",
+    "edits": [["    c.exit = Done iff (c.given = Sent.hash and c.by in Accepted)\n", "    c.exit = Done iff c.by in Accepted\n"]],
+    "caught_by": ["TheFilterChangesTheTextAsAskedOrRefuses"]
+  },
+  {
+    "model": "KerfEditSets", "name": "filter_applies_a_conflict",
+    "fault": "the filter does not look whether the edits conflict",
+    "edits": [["    c.exit = Done iff (c.given = Sent.hash and c.by in Accepted)\n", "    c.exit = Done iff c.given = Sent.hash\n"]],
+    "caught_by": ["TheFilterChangesTheTextAsAskedOrRefuses"]
+  },
+  {
+    "model": "KerfEditSets", "name": "filter_prints_the_text_when_it_refuses",
+    "fault": "a refusal prints the text as it came, so a caller that reads only the output takes it for the answer",
+    "edits": [["    c.prints = (c.exit = Done implies c.by else none)\n", "    c.prints = (c.exit = Done implies c.by else c.given)\n"]],
+    "caught_by": ["TheFilterChangesTheTextAsAskedOrRefuses"]
+  },
+  {
+    "model": "KerfEditSets", "name": "cheat_filter_returns_its_input",
+    "fault": "cheat: the filter prints what it was given and says that it is done",
+    "edits": [["    c.prints = (c.exit = Done implies c.by else none)\n", "    c.prints = (c.exit = Done implies c.given else none)\n"]],
+    "caught_by": ["TheFilterChangesTheTextAsAskedOrRefuses"]
+  },
+  {
+    "model": "KerfEditSets", "name": "cheat_filter_refuses_everything",
+    "fault": "cheat: the filter always refuses",
+    "edits": [["    c.exit = Done iff (c.given = Sent.hash and c.by in Accepted)\n", "    c.exit = Refused\n"]],
+    "caught_by": ["TheFilterRefusesOnlyForAReason"]
   }
 ]

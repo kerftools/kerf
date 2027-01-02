@@ -6,7 +6,7 @@
  * Objectives:     docs/world-charter.md, accepted as proposed on 1 January 2027. Each assert names
  *                 the row it serves, or says that no row asks for it. D2 and D3 are contested, so
  *                 they stay open and every link is `provisional`: the proposed D2(b) and D3(a) are
- *                 in force until the owner answers.
+ *                 in force until the owner answers. D3(b) can be switched on (`MergeWithoutHash`).
  * Run with:       models/relational/calibrate.py
  *
  * Evidence class: bounded-model, of a design. There is no Kerf code, so nothing here is a statement
@@ -20,6 +20,21 @@
  *   `FlushLocked` exists too: before that second look, Kerf flushes the locked file and the directory.
  *   NO DOCUMENT HAS EITHER STEP. They are repairs, and the runs named `Limit_*` show what each one
  *   still leaves open.
+ *   `MergeWithoutHash` exists: decision D3(b), a merge that names no hash works from whatever Kerf reads.
+ *     Without it, D3(a): such a request is refused (`NoHash`). No RFC says where a merge gets its hash.
+ *
+ * WHO COMPUTES EACH INPUT OF THE SAFETY STATEMENTS
+ *   the caller, and Kerf believes it: `path`, the edits behind `result`, which requests form a batch.
+ *   the caller, and Kerf compares it: `hash`, with the hash of the bytes that Kerf reads. It may be
+ *     missing, stale or of something else. So no assert has a condition on it: a request without one
+ *     names nothing that may be replaced (`mayReplace`).
+ *   the caller, and nobody can check it: `madeFor`. Only runs read it. That the hash is the one the
+ *     edits were made for is an assumption about the caller: `Limit_CallerRefreshedOnlyTheHash`.
+ *   Kerf: `base`, `recorded`, `fd`, `half`, `temp`, `phase`, `reported`.
+ *   the system: `names`, `lock`, and what a crash leaves (`mayName`, `mayBeGone`, `unflushed`).
+ *   the history of this file, for the asserts only: `Outside.left`, `Outside.loose`. They say which bytes
+ *     an outsider left where, so they excuse those bytes and nothing else. A staged file starts
+ *     without either.
  *
  * NAMES
  *   `Contents`  the charter's File (the bytes) and its Hash at once, by assumption A-2. Two halves.
@@ -39,10 +54,11 @@
  *   kill           one Kerf stops; the system drops its lock; nothing on the disk is lost
  *   crash          every run stops; anything not flushed is lost or kept
  *   second Kerf    another `Run`; a third one too. It may carry the same batch (replay)
- *   callers        a request may carry a stale hash, a hash of something else, or none (a merge)
+ *   callers        a request may carry a stale hash, a hash of something else, or none (a merge); a batch
+ *                  may be empty, or name one path twice. Each has its refusal
  *
  * WHAT EACH RESTRICTION IS
- *   The design: the guards and effects of section 2, `OneRequestPerPath` (E0506).
+ *   The design: section 2.
  *   Signed in the charter: A-1, a rename is atomic and survives a crash once its directory is flushed,
  *     native Linux file systems only (`replace`, `crash`, `flushName`); A-2, equal hashes mean equal
  *     bytes (`Contents`); S-5, a file is its bytes.
@@ -50,9 +66,15 @@
  *   RESTS ON, NOT IN THE CHARTER:
  *     E-1  Before the first step everything is flushed, and no lock is held (`Start`).
  *     E-2  A flush that returns has worked, and no step meets a full disk or another I/O error.
+ *          LIMIT: after a flush that failed, neither "written" nor "not written" is true (#28).
  *     E-3  The directory stays the same one while Kerf runs, and no name in it is a symbolic link.
+ *          LIMIT, seen on a file system: if the directory is moved out of the root after the second
+ *          look and made again, the look still passes, the rename changes the file outside the root,
+ *          and the path inside does not show the result (#26).
  *     E-4  A write into a file, and a file saved by rename, change a whole half at once.
  *     E-5  A lock belongs to one holder and goes away with the program that holds it (flock).
+ *          LIMIT, seen on a file system: `flock` and a lock taken with `fcntl` do not see each other. An
+ *          outsider "who takes the lock" takes this kind (#24).
  *     E-6  Steps happen one after the other (`Steps`). A step that the RFC describes as one, such as
  *          opening the file, or the system call that compares an identity, is one step here.
  *
@@ -72,7 +94,8 @@
  *   - How a result is computed (KerfEditSets.als) and syntax checks: `result` is any function.
  *   - Owner, mode, attributes, whether hard links stay linked (S-5); programs that go on writing into
  *     the replaced file; leftover temporary files; I/O errors; network and overlay file systems.
- *   - `no_change`: here Kerf also replaces a file by an identical one. The RFC skips that write.
+ *   - `no_change`: here Kerf also replaces a file by an identical one. The RFC skips that write, and with
+ *     it the lock and the second reading, so its report speaks of the moment of the first one (#29).
  */
 module KerfInPlace
 
@@ -95,21 +118,26 @@ one sig Disk {
   var lock: File -> lone Run            // flock: attached to the file, not to the path
 }
 
-// History, read only by the asserts: files that an outside writer has written, or has put in the place
-// of a staged one.
-var sig Foreign in File {}
+// History, read only by the asserts: what outside writers did to the bytes of files. It says WHAT they
+// left, not only that they were there: a mark "an outsider has touched this file" would excuse every
+// later fault of Kerf on that file as well.
+one sig Outside {
+  var left: File -> lone Contents,      // the bytes an outsider last wrote there, or gave a staged name
+  var loose: set File                   // an outsider's write that nobody has flushed since
+}
 
 sig Request {
   path: one Path,
-  madeFor: one Contents,                // what the caller had read when it computed the edits
-  hash: lone Contents,                  // what the request says; empty for a merge
+  madeFor: one Contents,                // what the caller had read when it computed the edits. Kerf
+                                        // never sees this, so no assert reads it
+  hash: lone Contents,                  // what the request says: the caller's word, or nothing
   result: Contents -> one Contents
 }
 
 enum Phase { Idle, Checked, Opened, Locked, Verified, Flushed, Looked, Renamed, Stopped }
 
 sig Run {
-  batch: some Request,
+  batch: set Request,                   // what the caller sends: also nothing, or one path twice
   var phase: one Phase,
   var base: Request -> lone Contents,   // B_disk of the first read
   var recorded: Request -> lone File,   // (st_dev, st_ino) of the first read
@@ -122,69 +150,106 @@ sig Run {
 
 lone sig SecondLook {}
 lone sig FlushLocked {}
+lone sig MergeWithoutHash {}            // decision D3(b); without it D3(a)
 fact FlushOnlyWithALook { some FlushLocked implies some SecondLook }
 
-fact OneRequestPerPath {                // E0506
-  all r: Run, disj q1, q2: r.batch | q1.path != q2.path
-}
-
 // What the step from this state to the next one is.
-enum Op { Read, Open, Lock, Hash, Flush, Look, Replace, Settle, Refuse,
+enum Op { Read, Open, Lock, Hash, Flush, Look, Replace, Settle, End, Refuse, Spin,
           Overwrite, SaveByRename, Remove, SwapStaged, Kill, Crash, Nothing }
-enum Why { StaleAtStart, Gone, LockHeld, Drifted, PathMoved }
-one sig Now { var op: one Op, var who: lone Run }
+enum Why { AskedTwice, NoHash, StaleAtStart, Gone, LockHeld, Drifted, PathMoved }
+one sig Now {
+  var op: one Op,
+  var who: lone Run,                    // whose step it is
+  var why: lone Why,                    // why it refuses
+  var hit: lone File                    // the file an outsider writes into
+}
 
 fun fileAt[p: Path]: set File { p.(Disk.names) }
 fun seenAt[p: Path]: set Contents { fileAt[p].bytes }
 
 // ============================================================================
-// 2. Kerf, step by step (RFC 4 section 4.2). Each guard is a predicate of its own, so that section 6
-//    can ask whether a run can always go on.
+// 2. Kerf, step by step (RFC 4 section 4.2)
+//
+//    `turn` is the whole program: the phase says what Kerf does next, and every comparison has an
+//    answer for both outcomes. So a comparison that wrongly fails leads to a refusal, and a step that
+//    does not work leaves the run where it is (`spin`; no design does that, the planted faults do). Both
+//    are traces, which a check can see. If a step had a guard instead, a broken one would only make
+//    traces disappear, and no check fails for want of a trace.
 // ============================================================================
 
+pred turn[r: Run] {
+  r.phase = Idle implies start[r]
+  r.phase = Checked implies some q: r.batch - r.reported {
+    present[q] implies open_[r, q] else refuse[r, Gone]
+  }
+  r.phase = Opened implies (unlocked[r] implies lock_[r] else refuse[r, LockHeld])
+  r.phase = Locked implies ((sameFile[r] and hashFits[r]) implies hash_[r] else refuse[r, Drifted])
+  r.phase = Verified implies (some FlushLocked implies flush[r] else lookOrReplace[r])
+  r.phase = Flushed implies lookOrReplace[r]
+  r.phase = Looked implies replace[r]
+  r.phase = Renamed implies settle[r]
+  r.phase != Stopped
+}
+pred start[r: Run] {
+  no r.batch implies end[r]
+  asksTwice[r] implies refuse[r, AskedTwice]
+  (some r.batch and not asksTwice[r]) implies some q: unread[r] {
+    fits[q] implies read[r, q]
+      else refuse[r, ((no q.hash and no MergeWithoutHash) implies NoHash else StaleAtStart)]
+  }
+}
+pred lookOrReplace[r: Run] {
+  some SecondLook implies (stillNamed[r] implies look[r] else refuse[r, PathMoved]) else replace[r]
+}
+
+// The comparisons.
+pred asksTwice[r: Run] { some disj q1, q2: r.batch | q1.path = q2.path }   // E0506
 pred fits[q: Request] {
   some fileAt[q.path]
-  q.hash in seenAt[q.path]              // an absent hash fits anything
+  some q.hash implies q.hash = seenAt[q.path] else some MergeWithoutHash
 }
+pred present[q: Request] { some fileAt[q.path] }
+pred unlocked[r: Run] { no Disk.lock[r.fd] }
+pred sameFile[r: Run] { r.fd = r.recorded[r.target] }
+pred hashFits[r: Run] { r.half = r.base[r.target].front and r.fd.bytes.back = r.base[r.target].back }
+pred stillNamed[r: Run] { fileAt[r.target.path] = r.fd }
+
 fun unread[r: Run]: set Request { r.batch - r.recorded.File }
 
 // (3) Every file of the batch is read and compared before the first write, one after the other.
-pred canRead[r: Run, q: Request] { r.phase = Idle and q in unread[r] and fits[q] }
-pred read[r: Run] {
-  some q: Request {
-    canRead[r, q]
-    r.base' = r.base + q -> seenAt[q.path]
-    r.recorded' = r.recorded + q -> fileAt[q.path]
-    r.phase' = (unread[r] = q implies Checked else Idle)
-  }
+pred read[r: Run, q: Request] {
+  Now.op = Read
+  r.base' = r.base + q -> seenAt[q.path]
+  r.recorded' = r.recorded + q -> fileAt[q.path]
+  r.phase' = (unread[r] = q implies Checked else Idle)
   r.reported' = r.reported
+  commitSame[r] and r.target' = r.target
   diskSame
 }
 
 // (4) Stage a flushed temporary file, then open the leaf again.
-pred canOpen[r: Run, q: Request] { r.phase = Checked and q in r.batch - r.reported and some fileAt[q.path] }
-pred open_[r: Run] {
-  some q: Request, t: File {
-    canOpen[r, q]
+pred open_[r: Run, q: Request] {
+  Now.op = Open
+  some t: File {
     no t.bytes
-    r.target' = q
-    r.fd' = fileAt[q.path]
     r.temp' = t
     bytes' = bytes + t -> q.result[r.base[q]]
   }
+  r.target' = q
+  r.fd' = fileAt[q.path]
+  r.half' = r.half
   Disk.unflushed' = Disk.unflushed
   r.phase' = Opened
   readSame[r]
   r.reported' = r.reported
   namesSame
   lockSame
-  Foreign' = Foreign
+  historySame
 }
 
 // (4) Lock the open file without waiting, and read its first half.
-pred canLock[r: Run] { r.phase = Opened and no Disk.lock[r.fd] }
 pred lock_[r: Run] {
-  canLock[r]
+  Now.op = Lock
   Disk.lock' = Disk.lock + r.fd -> r
   r.half' = r.fd.bytes.front
   r.phase' = Locked
@@ -195,44 +260,39 @@ pred lock_[r: Run] {
   bytesSame
 }
 
-// (4) Read the second half; compare the identity and the hash.
-pred hashFits[r: Run] { r.half = r.base[r.target].front and r.fd.bytes.back = r.base[r.target].back }
-pred canHash[r: Run] { r.phase = Locked and r.fd = r.recorded[r.target] and hashFits[r] }
+// (4) Read the second half; the identity and the hash are what they were.
 pred hash_[r: Run] {
-  canHash[r]
+  Now.op = Hash
   r.phase' = Verified
   onlyPhase[r]
   diskSame
 }
 
 // Not in any document: flush the locked file and the directory, so that a crash gives back this file.
-pred canFlush[r: Run] { some FlushLocked and r.phase = Verified }
 pred flush[r: Run] {
-  canFlush[r]
+  Now.op = Flush
   flushName[r.target.path]
   Disk.names' = Disk.names
   Disk.unflushed' = Disk.unflushed - r.fd
   r.phase' = Flushed
   onlyPhase[r]
   bytes' = bytes
-  Foreign' = Foreign
+  Outside.left' = Outside.left
+  Outside.loose' = Outside.loose - r.fd
   lockSame
 }
 
-// Not in any document: does the path still name the locked file?
-pred mayLook[r: Run] { some SecondLook and r.phase = (some FlushLocked implies Flushed else Verified) }
-pred canLook[r: Run] { mayLook[r] and fileAt[r.target.path] = r.fd }
+// Not in any document: the path still names the locked file.
 pred look[r: Run] {
-  canLook[r]
+  Now.op = Look
   r.phase' = Looked
   onlyPhase[r]
   diskSame
 }
 
 // (4) renameat(temp, leaf). It renames a name: whatever the temporary name names is installed.
-pred canReplace[r: Run] { r.phase = (some SecondLook implies Looked else Verified) }
 pred replace[r: Run] {
-  canReplace[r]
+  Now.op = Replace
   Disk.names' = Disk.names ++ r.target.path -> r.temp
   Disk.mayName' = Disk.mayName + r.target.path -> r.temp
   Disk.mayBeGone' = Disk.mayBeGone
@@ -243,33 +303,29 @@ pred replace[r: Run] {
 }
 
 // (4) Flush the directory, report, close the locked file; then the next file of the batch.
-pred canSettle[r: Run] { r.phase = Renamed }
 pred settle[r: Run] {
-  canSettle[r]
+  Now.op = Settle
   flushName[r.target.path]
   Disk.names' = Disk.names
   Disk.lock' = Disk.lock - File -> r
   r.reported' = r.reported + r.target
   r.phase' = (r.batch in r.reported' implies Stopped else Checked)
   readSame[r]
+  commitSame[r] and r.target' = r.target
   bytesSame
 }
 
-pred flushName[p: Path] {
-  Disk.mayName' = Disk.mayName - p -> File + p -> fileAt[p]
-  Disk.mayBeGone' = Disk.mayBeGone - p + (p - Disk.names.File)
+// Nothing was asked.
+pred end[r: Run] {
+  Now.op = End
+  r.phase' = Stopped
+  onlyPhase[r]
+  diskSame
 }
 
-// Why a run may refuse now. A refusal needs a comparison that fails.
-pred mayRefuse[r: Run, w: Why] {
-  w = StaleAtStart implies (r.phase = Idle and some q: unread[r] | not fits[q])
-  w = Gone implies (r.phase = Checked and some q: r.batch - r.reported | no fileAt[q.path])
-  w = LockHeld implies (r.phase = Opened and some Disk.lock[r.fd])
-  w = Drifted implies (r.phase = Locked and (r.fd != r.recorded[r.target] or not hashFits[r]))
-  w = PathMoved implies (mayLook[r] and fileAt[r.target.path] != r.fd)
-}
-pred refuse[r: Run] {
-  some w: Why | mayRefuse[r, w]
+pred refuse[r: Run, w: Why] {
+  Now.op = Refuse
+  Now.why = w
   stop[r]
   namesSame
   bytesSame
@@ -282,6 +338,19 @@ pred stop[r: Run] {
   onlyPhase[r]
 }
 
+// Kerf takes its turn and nothing comes of it. No design does this.
+pred spin[r: Run] {
+  Now.op = Spin
+  r.phase' = r.phase
+  onlyPhase[r]
+  diskSame
+}
+
+pred flushName[p: Path] {
+  Disk.mayName' = Disk.mayName - p -> File + p -> fileAt[p]
+  Disk.mayBeGone' = Disk.mayBeGone - p + (p - Disk.names.File)
+}
+
 // ============================================================================
 // 3. Everybody else
 // ============================================================================
@@ -291,8 +360,10 @@ pred overwrite {
     some f.bytes
     some f.bytes'
     all g: File - f | g.bytes' = g.bytes
-    Foreign' = Foreign + f
     Disk.unflushed' - f = Disk.unflushed - f   // it may or may not flush
+    Now.hit = f
+    Outside.left' = Outside.left ++ f -> f.bytes'
+    Outside.loose' = Outside.loose - f + (f & Disk.unflushed')
   }
   namesSame
   lockSame
@@ -303,8 +374,9 @@ pred saveByRename {
     some f.bytes'
     some f.bytes implies f.bytes' = f.bytes
     all g: File - f | g.bytes' = g.bytes
-    Foreign' = Foreign + { g: f | no g.bytes }
     Disk.unflushed' = Disk.unflushed + { g: f | no g.bytes }
+    Outside.left' = Outside.left + { g: f, c: f.bytes' | no g.bytes }
+    Outside.loose' = Outside.loose + { g: f | no g.bytes }
     Disk.names' = Disk.names ++ p -> f
     Disk.mayName' = Disk.mayName + p -> f
   }
@@ -328,8 +400,9 @@ pred swapStaged[r: Run] {
   some f: File - r.temp {
     some f.bytes
     r.temp' = f
-    Foreign' = Foreign + f
+    Outside.left' = Outside.left ++ f -> f.bytes
   }
+  Outside.loose' = Outside.loose
   r.phase' = r.phase and r.target' = r.target and r.fd' = r.fd and r.half' = r.half
   readSame[r]
   r.reported' = r.reported
@@ -357,7 +430,8 @@ pred crash {
   Disk.mayName' = Disk.names'
   Disk.mayBeGone' = Path - Disk.names'.File
   no Disk.unflushed'
-  Foreign' = Foreign
+  Outside.left' = Outside.left ++ Outside.loose <: bytes'
+  no Outside.loose'
 }
 
 // ============================================================================
@@ -366,7 +440,8 @@ pred crash {
 
 pred namesSame { Disk.names' = Disk.names and Disk.mayName' = Disk.mayName and Disk.mayBeGone' = Disk.mayBeGone }
 pred lockSame { Disk.lock' = Disk.lock }
-pred bytesSame { bytes' = bytes and Disk.unflushed' = Disk.unflushed and Foreign' = Foreign }
+pred historySame { Outside.left' = Outside.left and Outside.loose' = Outside.loose }
+pred bytesSame { bytes' = bytes and Disk.unflushed' = Disk.unflushed and historySame }
 pred diskSame { namesSame and lockSame and bytesSame }
 pred readSame[r: Run] { r.base' = r.base and r.recorded' = r.recorded }
 pred commitSame[r: Run] { r.fd' = r.fd and r.temp' = r.temp and r.half' = r.half }
@@ -379,20 +454,13 @@ fact Start {
   all p: Path | some fileAt[p] implies some seenAt[p]
   no Disk.unflushed
   no Disk.lock
-  no Foreign
+  no Outside.left
+  no Outside.loose
 }
 
 fact Steps {
   always {
-    Now.op = Read implies read[Now.who]
-    Now.op = Open implies open_[Now.who]
-    Now.op = Lock implies lock_[Now.who]
-    Now.op = Hash implies hash_[Now.who]
-    Now.op = Flush implies flush[Now.who]
-    Now.op = Look implies look[Now.who]
-    Now.op = Replace implies replace[Now.who]
-    Now.op = Settle implies settle[Now.who]
-    Now.op = Refuse implies refuse[Now.who]
+    (some Now.who and Now.op not in SwapStaged + Kill) implies turn[Now.who]
     Now.op = Overwrite implies overwrite
     Now.op = SaveByRename implies saveByRename
     Now.op = Remove implies remove
@@ -401,6 +469,8 @@ fact Steps {
     Now.op = Crash implies crash
     Now.op = Nothing implies diskSame
     some Now.who iff Now.op not in Overwrite + SaveByRename + Remove + Crash + Nothing
+    some Now.hit implies Now.op = Overwrite
+    some Now.why implies Now.op = Refuse
     Now.op != Crash implies all r: Run - Now.who | r.phase' = r.phase and onlyPhase[r]
   }
 }
@@ -409,88 +479,108 @@ fact Steps {
 // 5. What an observer sees
 // ============================================================================
 
-pred does[r: Run, o: Op] { Now.who = r and Now.op = o }
+// What is seen is seen in the state, not in the name that the mechanism gives a step: a step under another
+// name that does the same is the same.
 
-// Kerf's file takes the place of whatever the path of q shows.
-pred replaces[r: Run, q: Request] { does[r, Replace] and r.target = q }
+pred does[r: Run, o: Op] { Now.who = r and Now.op = o }                       // for runs only
+pred byKerf[r: Run] { Now.who = r and Now.op != SwapStaged }
+pred enters[r: Run, x: Phase] { r.phase != x and r.phase' = x }
+pred nameChanges[p: Path] { p.(Disk.names') != p.(Disk.names) }
 
-// The move that O1 forbids: Kerf replaces something other than what the edits were made for.
-pred replacesUnread[r: Run, q: Request] {
-  replaces[r, q] and carriesItsHash[q] and seenAt[q.path] != q.madeFor
+// A Kerf makes the path of q name another file.
+pred replaces[r: Run, q: Request] { byKerf[r] and q in r.batch and nameChanges[q.path] }
+
+// The bytes that a request allows Kerf to replace: those its hash names. Only under decision D3(b), and
+// only without a hash, those that Kerf read itself. A request without a hash names nothing, so under
+// D3(a) no write for it is allowed: the statement has no case in which the caller switches it off.
+fun mayReplace[r: Run, q: Request]: lone Contents {
+  (some MergeWithoutHash and no q.hash) implies r.base[q] else q.hash
 }
 
-// Kerf replaces a file other than the one it holds the lock on.
-pred strays[r: Run, p: Path] { does[r, Replace] and r.target.path = p and fileAt[p] != r.fd }
+// The move that O1 forbids: Kerf replaces something other than that.
+pred replacesUnread[r: Run, q: Request] { replaces[r, q] and seenAt[q.path] != mayReplace[r, q] }
 
-// After this step of the run the path of q names the staged file, and that one holds the result of q or
-// was touched by an outsider. Said without the name of the step, so that a step that claims to replace
-// and does not is no replacement.
+// Kerf replaces a file other than the one it holds the lock on.
+pred strays[r: Run, p: Path] { byKerf[r] and nameChanges[p] and p.(Disk.names) != Disk.lock.r }
+
+// After this step of the run the path of q names the staged file, and that one holds the result of q, or
+// exactly what an outsider left in it. Said without the name of the step, so that a step that claims to
+// replace and does not is no replacement.
 pred installs[r: Run, q: Request] {
   Now.who = r and q.path.(Disk.names') = r.temp
-  r.temp.bytes' = q.result[r.base[q]] or some r.temp & Foreign
+  some r.temp.bytes' and r.temp.bytes' in q.result[r.base[q]] + Outside.left[r.temp]
 }
 
 // The step in which this run reads the file of q for the first time.
-pred reads[r: Run, q: Request] { does[r, Read] and no r.recorded[q] and some r.recorded'[q] }
+pred reads[r: Run, q: Request] { no r.recorded[q] and some r.recorded'[q] }
 
 pred outside { Now.op in Overwrite + SaveByRename + Remove }
-pred nameChanges[p: Path] { p.(Disk.names') != p.(Disk.names) }
 pred lockedBytesChange[r: Run] { r.fd.bytes' != r.fd.bytes }
 
 // The request carries the hash of what its edits were computed against. Kerf cannot see whether it
-// does: see `Limit_MergeHasNoHash` and `Limit_CallerRefreshedOnlyTheHash`.
+// does, so only runs use this, to show what follows if it does not: `Limit_MergeHasNoHash` and
+// `Limit_CallerRefreshedOnlyTheHash`.
 pred carriesItsHash[q: Request] { q.hash = q.madeFor }
 
 // ============================================================================
 // 6. Asserts
 //
-//    Most of these say that Kerf does not do something, so a Kerf that never writes passes them. The
-//    last four are there for that: the cheats in mutants.json (never replaces, reports without
-//    replacing, keeps the lock for ever, refuses everything) pass all the others and fail there.
+//    Most of these say that Kerf does not do something, so a Kerf that never writes passes them. So some
+//    ask for something to happen, and each check with a condition has runs `Case_<assert>_<design>` in
+//    its own scope: an outsider has moved, the condition holds, and the thing the assert speaks of is
+//    there. A condition that an assert and its cases share is a predicate of this section.
+//    The asserts use no predicate of sections 2 to 4, only the state.
+//    Each assert speaks of every moment up to and including the first one at which its condition fails.
 // ============================================================================
 
 // O1, for decision D2(a): the writers that take Kerf's lock. Premise: an outside writer writes
 // into a file, or makes a path name another one, only while nobody holds the lock on that file or on
 // the file that the path names. Design with a second look.
+pred breaksTheLock {
+  outside and ((some f: Disk.lock.Run | f.bytes' != f.bytes)
+    or some p: Path | nameChanges[p] and some Disk.lock[p.(Disk.names)])
+}
 assert LockTakersNeverLoseAWrite {
-  (some SecondLook and always (outside implies {
-    all f: Disk.lock.Run | f.bytes' = f.bytes
-    all p: Path | nameChanges[p] implies no Disk.lock[fileAt[p]]
-  }))
-  implies always all r: Run, q: Request | not replacesUnread[r, q]
+  some SecondLook implies (breaksTheLock releases no r: Run, q: Request | replacesUnread[r, q])
 }
 
 // O1, and LESS than decision D2(b) asks. From the moment Kerf has the lock and starts to read, it does
-// not replace bytes that its edits were not made for, until one of these happens:
+// not replace bytes that its request does not name, until one of these happens:
 //   - an outside writer changes the bytes of the locked file, also while Kerf reads it, and also before
 //     the second look, which D2(b) does not allow for (`Limit_OverwrittenAfterTheHash`);
 //   - an outside writer changes the name after this Kerf's second look;
 //   - another Kerf strays: see the next assert.
 // It starts again with every lock that is taken. Design with a second look.
+pred takesALock[r: Run] { no Disk.lock.r and some Disk.lock'.r }
+pred lastGap[r: Run, q: Request] {
+  (outside and (lockedBytesChange[r] or (r.phase = Looked and nameChanges[q.path])))
+    or some other: Run - r | strays[other, q.path]
+}
 assert OnlyTheLastGapIsOpen {
-  some SecondLook implies always all r: Run, q: Request | does[r, Lock] implies
-    after ((outside and (lockedBytesChange[r] or (r.phase = Looked and nameChanges[q.path]))
-            or some other: Run - r | strays[other, q.path])
-           releases not replacesUnread[r, q])
+  some SecondLook implies always all r: Run, q: Request | takesALock[r] implies
+    after (lastGap[r, q] releases not replacesUnread[r, q])
 }
 
 // O1. No Kerf strays from the file it has locked until an outside writer changes the name of a path for
 // which some Kerf is between its second look and its rename. So two Kerfs alone never collide, and
 // neither do Kerfs and programs that write into files. This speaks of the FIRST time only: one such
 // change can set off a chain of Kerfs that stray one after the other. Design with a second look.
+pred renamedAfterALook[p: Path] {
+  outside and nameChanges[p] and some r: Run | r.phase = Looked and r.target.path = p
+}
 assert KerfStraysOnlyAfterAnOutsideRename {
-  some SecondLook implies all p: Path |
-    (outside and nameChanges[p] and some r: Run | r.phase = Looked and r.target.path = p)
-      releases no r: Run | strays[r, p]
+  some SecondLook implies all p: Path | renamedAfterALook[p] releases no r: Run | strays[r, p]
 }
 
 // O1, the design as written. The gap for the name starts when Kerf opens the file, not in the
 // "microsecond" before the rename (RFC 4 section 4.2(4)), and every writer can use it, Kerf included.
 // The gap for the bytes starts with the lock.
+pred gapAsWritten[r: Run, q: Request] {
+  nameChanges[q.path] or (outside and r.phase in Locked + Verified and lockedBytesChange[r])
+}
 assert AsWrittenTheGapStartsAtTheOpening {
-  no SecondLook implies always all r: Run, q: Request | does[r, Open] implies
-    after ((nameChanges[q.path] or (outside and r.phase in Locked + Verified and lockedBytesChange[r]))
-           releases not replacesUnread[r, q])
+  no SecondLook implies always all r: Run, q: Request | enters[r, Opened] implies
+    after (gapAsWritten[r, q] releases not replacesUnread[r, q])
 }
 
 // RFC 4 section 4.2(4): Kerf renames only while it holds open the very file that it read at the start,
@@ -500,124 +590,329 @@ assert TheFileHeldIsTheFileThatWasRead {
     implies after always (replaces[r, q] implies r.fd = f)
 }
 
-// O1 and O2: what appears at a path is the result of the request for that path, computed from what
-// the request was made for. Except if an outsider wrote into the staged file, or put another file under
-// its name: see `Limit_StagedFileIsOverwritten` and `Limit_StagedNameIsGivenToAnotherFile`. All designs.
+// O1 and O2: what appears at a path is the result of the request for that path, computed from the
+// contents that the request names; or exactly what an outsider left in the staged file or under its
+// name, see `Limit_StagedFileIsOverwritten` and `Limit_StagedNameIsGivenToAnotherFile`. Kerf adds
+// nothing of its own to either. All designs.
 assert WhatAppearsIsWhatWasAsked {
-  always all r: Run, q: Request |
-    (replaces[r, q] and carriesItsHash[q] and no q.path.(Disk.names') & Foreign)
-    implies q.path.(Disk.names').bytes' = q.result[q.madeFor]
+  always all r: Run, q: Request | replaces[r, q] implies {
+    some q.path.(Disk.names').bytes'
+    q.path.(Disk.names').bytes' in q.result[mayReplace[r, q]] + Outside.left[q.path.(Disk.names')]
+  }
 }
 
 // O1, crash: a crash never makes a path show contents that it had not shown before, so it shows a
-// whole file; unless an outside writer wrote that file. And a path that always named a file still
-// names one. Weaker than the charter's "the old file or the new one": the file can be older than both,
-// see `Limit_ACrashBringsBackAnOlderFile`, and the next assert. All designs.
+// whole file. Two exceptions, both an outsider's: bytes that he left in that very file, and a write of
+// his that nobody had flushed. And a path that always named a file still names one. Weaker than the
+// charter's "the old file or the new one": the file can be older than both, see
+// `Limit_ACrashBringsBackAnOlderFile`, and the next assert. All designs.
+pred crashShows[p: Path, c: Contents] {
+  Now.op = Crash and some f: p.(Disk.names') - Outside.loose | c = f.bytes' and c != Outside.left[f]
+}
 assert ACrashLeavesAWholeFile {
   all p: Path {
-    all c: Contents | (c = seenAt[p]) releases
-      ((Now.op = Crash and c in (p.(Disk.names') - Foreign).bytes') implies c = seenAt[p])
+    all c: Contents | (c = seenAt[p]) releases (crashShows[p, c] implies c = seenAt[p])
     (no fileAt[p]) releases ((Now.op = Crash and some fileAt[p]) implies some p.(Disk.names'))
   }
 }
 
 // O1, crash, in the charter's own words: the old file or the new one, whole. Only the design that
-// flushes the locked file and the directory before the second look gives this, and only if nobody has
-// touched the staged file, and until an outside writer acts again or another Kerf strays.
+// flushes the locked file and the directory before the second look gives this, and only if the staged
+// file holds no write of an outsider that is not flushed, and until an outside writer acts again or
+// another Kerf strays.
+pred flushesWithACleanStage[r: Run, q: Request] { enters[r, Flushed] and r.target = q and no r.temp & Outside.loose }
 assert ACrashLeavesTheOldFileOrTheNewOne {
-  some FlushLocked implies always all r: Run, q: Request |
-    (does[r, Flush] and r.target = q and no r.temp & Foreign) implies
+  some FlushLocked implies always all r: Run, q: Request | flushesWithACleanStage[r, q] implies
     after ((outside or Now.op = SwapStaged or some other: Run - r | strays[other, q.path])
            releases ((Now.op = Crash and r.phase in Looked + Renamed) implies
              (some q.path.(Disk.names') and q.path.(Disk.names').bytes' in r.fd.bytes + r.temp.bytes)))
 }
 
-// O1, crash, for a write that Kerf has reported: the path keeps the result until somebody other than
-// this Kerf makes it name another file or writes into the file, even the same bytes: a write that was
-// not flushed can be torn by the crash. Narrower than the charter's words, which allow the old file
-// here too; RFC 4 flushes the directory before it reports. All designs.
+// O1, crash, for a write that Kerf has reported: the path keeps the bytes that were installed until
+// somebody other than this Kerf makes it name another file or writes into the file, even the same bytes:
+// a write that was not flushed can be torn by the crash. Narrower than the charter's words, which allow
+// the old file here too; RFC 4 flushes the directory before it reports. All designs.
+pred installsFlushed[r: Run, q: Request, c: Contents] {
+  replaces[r, q] and c = r.temp.bytes and no r.temp & Outside.loose
+}
+pred someoneElseTakesOver[r: Run, q: Request] {
+  Now.op != Crash and Now.who != r and (nameChanges[q.path] or (Now.op = Overwrite and Now.hit = fileAt[q.path]))
+}
 assert AReportedWriteSurvivesACrash {
-  always all r: Run, q: Request | (replaces[r, q] and no r.temp & Foreign) implies
-    after ((Now.op != Crash and Now.who != r and (nameChanges[q.path] or some fileAt[q.path] & Foreign'))
-           releases (q in r.reported implies seenAt[q.path] = q.result[r.base[q]]))
+  always all r: Run, q: Request, c: Contents | installsFlushed[r, q, c] implies
+    after (someoneElseTakesOver[r, q] releases (q in r.reported implies seenAt[q.path] = c))
 }
 
 // O1, for a batch (RFC 4 section 4.2(3)): no file of a batch is replaced before every file of it was
-// read and was what its request says. They were not all so at one moment: see
-// `Limit_TheBatchWasNeverGoodAtOnce`. All designs.
+// read and was what its request says; under D3(b) a request may say nothing. They were not all so at
+// one moment: see `Limit_TheBatchWasNeverGoodAtOnce`. All designs.
+pred readsWhatItNames[r: Run, q: Request] {
+  reads[r, q] and ((some q.hash and q.hash = seenAt[q.path]) or (no q.hash and some MergeWithoutHash))
+}
+pred writes[r: Run] { byKerf[r] and some p: Path | nameChanges[p] }
 assert EveryFileIsReadBeforeTheFirstWrite {
-  all r: Run, q: r.batch |
-    (reads[r, q] and q.hash in seenAt[q.path])
-      releases not does[r, Replace]
+  all r: Run, q: r.batch | readsWhatItNames[r, q] releases not writes[r]
+}
+
+// RFC 4, `E0506`: a batch that names one path twice writes nothing. All designs.
+pred namesOnePathTwice[r: Run] { some q: r.batch | q.path in (r.batch - q).path }
+assert ABatchThatNamesOnePathTwiceWritesNothing {
+  all r: Run | namesOnePathTwice[r] implies always not writes[r]
 }
 
 // --- What a Kerf that does nothing, or lies, would fail.
 
 // No charter row asks for this one (section 4 leaves faithfulness out); RFC 4 says `written: true`. A
-// write is reported only after this run has put the result at the path, or a file that an outsider has
-// touched. All designs.
+// write is reported only after this run has put the result at the path, or exactly what an outsider
+// left in the staged file. All designs.
 assert AReportedWriteHappened {
   all r: Run, q: Request | installs[r, q] releases q not in r.reported
 }
 
 // No charter row asks for progress. If every file is what its request says, no Kerf is at work and no
-// one interferes from then on, then a run that keeps taking steps reports every write. All designs.
+// one interferes from then on, then a run that is given the processor again and again reports every write
+// and holds no lock. The condition is about the scheduler, the caller and the others, never about a
+// step of Kerf happening: a Kerf that takes its turns and gets nowhere meets it. All designs.
+pred getsTurns[r: Run] { always (r.phase = Stopped or eventually (byKerf[r] and Now.op != Kill)) }
+pred undisturbed[r: Run] {
+  r.phase = Idle and no r.recorded and not namesOnePathTwice[r]
+  all q: r.batch | some q.hash and q.hash = seenAt[q.path]
+  all other: Run - r | other.phase = Stopped or (other.phase = Idle and no other.recorded)
+  always (Now.op = Nothing or (byKerf[r] and Now.op != Kill))
+  getsTurns[r]
+}
+pred finished[r: Run] { r.batch in r.reported and no Disk.lock.r }
 assert AnUndisturbedRunFinishes {
-  always all r: Run | {
-    not started[r] and all q: r.batch | fits[q]
-    all other: Run - r | not started[other] or other.phase = Stopped
-    always (Now.op = Nothing or (Now.who = r and Now.op not in SwapStaged + Kill))
-    always (r.phase = Stopped or eventually Now.who = r)
-  } implies eventually r.batch in r.reported
+  always all r: Run | undisturbed[r] implies eventually finished[r]
 }
 
-// The last one says nothing of a run that cannot take a step. So: a run that has not stopped can take
-// its next step, or has a reason to refuse. (Or there is no unused file left: a bound of the search.)
-assert ARunIsNeverStuck {
-  always all r: Run | r.phase != Stopped implies {
-    (some q: Request | canRead[r, q] or canOpen[r, q])
-      or canLock[r] or canHash[r] or canFlush[r] or canLook[r] or canReplace[r] or canSettle[r]
-      or some w: Why | mayRefuse[r, w]
+// No charter row asks for this. Whatever the others do and whatever it was asked, a Kerf that is given
+// the processor again and again comes to an end and holds no lock. All designs.
+assert EveryRunEnds {
+  always all r: Run | getsTurns[r] implies eventually (r.phase = Stopped and no Disk.lock.r)
+}
+
+// No run holds a lock for a file that it has reported, or after it stopped or was killed. No charter row
+// asks for it. All designs.
+assert ALockEndsWithItsFile {
+  always all r: Run | some Disk.lock.r implies (r.phase != Stopped and some r.target - r.reported)
+}
+
+// THE SCOPE
+// @SCOPE@
+
+check LockTakersNeverLoseAWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check OnlyTheLastGapIsOpen for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check AsWrittenTheGapStartsAtTheOpening for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check TheFileHeldIsTheFileThatWasRead for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check ACrashLeavesAWholeFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check ACrashLeavesTheOldFileOrTheNewOne for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check AReportedWriteSurvivesACrash for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check EveryFileIsReadBeforeTheFirstWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check ABatchThatNamesOnePathTwiceWritesNothing for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check AReportedWriteHappened for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check AnUndisturbedRunFinishes for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check EveryRunEnds for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+check ALockEndsWithItsFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+
+// --- How many states two files need. One Kerf is enough to say it: `undisturbed` keeps the others still.
+pred twoFilesAreWritten[r: Run] {
+  #r.batch = 2 and all q: r.batch | changesSomething[q]
+  undisturbed[r] and eventually (finished[r] and all q: r.batch | seenAt[q.path] = q.result[q.madeFor])
+}
+run Bound_AsWritten_12 { no SecondLook and no MergeWithoutHash and some r: Run | twoFilesAreWritten[r] } for 3 but 1 Run, 2 Request, 2 Path, 4 File, 1..12 steps expect 0
+run Bound_AsWritten_13 { no SecondLook and no MergeWithoutHash and some r: Run | twoFilesAreWritten[r] } for 3 but 1 Run, 2 Request, 2 Path, 4 File, 1..13 steps expect 1
+run Bound_SecondLook_14 { some SecondLook and no FlushLocked and no MergeWithoutHash and some r: Run | twoFilesAreWritten[r] } for 3 but 1 Run, 2 Request, 2 Path, 4 File, 1..14 steps expect 0
+run Bound_SecondLook_15 { some SecondLook and no FlushLocked and no MergeWithoutHash and some r: Run | twoFilesAreWritten[r] } for 3 but 1 Run, 2 Request, 2 Path, 4 File, 1..15 steps expect 1
+run Bound_FlushLocked_16 { some FlushLocked and no MergeWithoutHash and some r: Run | twoFilesAreWritten[r] } for 3 but 1 Run, 2 Request, 2 Path, 4 File, 1..16 steps expect 0
+run Bound_FlushLocked_17 { some FlushLocked and no MergeWithoutHash and some r: Run | twoFilesAreWritten[r] } for 3 but 1 Run, 2 Request, 2 Path, 4 File, 1..17 steps expect 1
+
+// ============================================================================
+// 6b. The cases
+// ============================================================================
+
+pred designAsWritten { no SecondLook and no MergeWithoutHash }
+pred designSecondLook { some SecondLook and no FlushLocked and no MergeWithoutHash }
+pred designFlushLocked { some FlushLocked and no MergeWithoutHash }
+pred designMergeWithoutHash { some MergeWithoutHash }
+
+// A request as the design wants it: with the right hash; or, where a merge needs none, without.
+pred asksForAChange[q: Request] {
+  (some MergeWithoutHash implies no q.hash else q.hash = q.madeFor) and q.result[q.madeFor] != q.madeFor
+}
+
+// An outsider writes between two Kerfs that both replace the same path.
+pred caseLockTakersNeverLoseAWrite {
+  some disj r1, r2: Run, q1: r1.batch, q2: r2.batch {
+    q1 != q2 and q1.path = q2.path and asksForAChange[q1] and asksForAChange[q2]
+    (not breaksTheLock) until (replaces[r1, q1] and after ((not breaksTheLock) until (outside
+      and after ((not breaksTheLock) until replaces[r2, q2]))))
   }
 }
+run Case_LockTakersNeverLoseAWrite_SecondLook { designSecondLook and caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_LockTakersNeverLoseAWrite_FlushLocked { designFlushLocked and caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_LockTakersNeverLoseAWrite_MergeWithoutHash { designMergeWithoutHash and caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
 
-// A lock is held only between the lock and the report: not by a run that stopped, was killed or has
-// gone on to its next file. No charter row asks for it. All designs.
-assert ALockEndsWithItsFile {
-  always all r: Run | some Disk.lock.r implies r.phase in Locked + Verified + Flushed + Looked + Renamed
+// An outsider acts while Kerf holds the lock, not in the gap, and Kerf replaces.
+pred caseOnlyTheLastGapIsOpen {
+  some r: Run, q: r.batch | asksForAChange[q] and eventually (takesALock[r] and r.target = q
+    and after (((not lastGap[r, q]) until replaces[r, q]) and ((not replaces[r, q]) until outside)))
 }
+run Case_OnlyTheLastGapIsOpen_SecondLook { designSecondLook and caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_OnlyTheLastGapIsOpen_FlushLocked { designFlushLocked and caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_OnlyTheLastGapIsOpen_MergeWithoutHash { designMergeWithoutHash and caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
 
-// These scopes are small because the referee repeats them hundreds of times: two Kerfs that both rename
-// (13 states), or one that writes one file and crashes (9). A trace of n states covers the shorter ones,
-// because nothing may happen in a step. `calibrate.py --deep` runs the same checks with three Kerfs.
-check LockTakersNeverLoseAWrite for 3 but 2 Run, 2 Request, 1 Path, 4 File, 13..13 steps expect 0
-check OnlyTheLastGapIsOpen for 3 but 2 Run, 2 Request, 1 Path, 4 File, 13..13 steps expect 0
-check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 2 Request, 1 Path, 4 File, 13..13 steps expect 0
-check AsWrittenTheGapStartsAtTheOpening for 3 but 2 Run, 2 Request, 1 Path, 4 File, 8..8 steps expect 0
-check TheFileHeldIsTheFileThatWasRead for 3 but 2 Run, 2 Request, 1 Path, 4 File, 8..8 steps expect 0
-check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 2 Request, 2 Path, 4 File, 8..8 steps expect 0
-check ACrashLeavesAWholeFile for 3 but 2 Run, 2 Request, 1 Path, 4 File, 9..9 steps expect 0
-check ACrashLeavesTheOldFileOrTheNewOne for 3 but 2 Run, 2 Request, 1 Path, 4 File, 10..10 steps expect 0
-check AReportedWriteSurvivesACrash for 3 but 2 Run, 2 Request, 1 Path, 4 File, 9..9 steps expect 0
-check EveryFileIsReadBeforeTheFirstWrite for 3 but 2 Run, 2 Request, 2 Path, 4 File, 8..8 steps expect 0
-check AReportedWriteHappened for 3 but 2 Run, 2 Request, 1 Path, 4 File, 9..9 steps expect 0
-check AnUndisturbedRunFinishes for 3 but 2 Run, 2 Request, 1 Path, 4 File, 12..12 steps expect 0
-check ARunIsNeverStuck for 3 but 2 Run, 2 Request, 1 Path, 4 File, 9..9 steps expect 0
-check ALockEndsWithItsFile for 3 but 2 Run, 2 Request, 1 Path, 4 File, 9..9 steps expect 0
+// Two Kerfs replace one path, and an outsider gives it another file while neither has looked.
+pred caseKerfStraysOnlyAfterAnOutsideRename {
+  some p: Path, disj r1, r2: Run {
+    always not renamedAfterALook[p]
+    eventually (outside and nameChanges[p])
+    eventually (byKerf[r1] and nameChanges[p])
+    eventually (byKerf[r2] and nameChanges[p])
+  }
+}
+run Case_KerfStraysOnlyAfterAnOutsideRename_SecondLook { designSecondLook and caseKerfStraysOnlyAfterAnOutsideRename } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_KerfStraysOnlyAfterAnOutsideRename_FlushLocked { designFlushLocked and caseKerfStraysOnlyAfterAnOutsideRename } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// An outsider acts after the opening, not in the gap, and Kerf replaces.
+pred caseAsWrittenTheGapStartsAtTheOpening {
+  no SecondLook
+  some r: Run, q: r.batch | asksForAChange[q] and eventually (enters[r, Opened] and r.target' = q
+    and after (((not gapAsWritten[r, q]) until replaces[r, q]) and ((not replaces[r, q]) until outside)))
+}
+run Case_AsWrittenTheGapStartsAtTheOpening_AsWritten { designAsWritten and caseAsWrittenTheGapStartsAtTheOpening } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AsWrittenTheGapStartsAtTheOpening_MergeWithoutHash { designMergeWithoutHash and caseAsWrittenTheGapStartsAtTheOpening } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// The second file of a batch is replaced, after an outsider has acted.
+pred caseTheFileHeldIsTheFileThatWasRead {
+  some r: Run, q: r.batch, f: File | eventually (reads[r, q] and f = fileAt[q.path]
+    and after eventually (outside and after eventually (replaces[r, q] and some r.reported)))
+}
+run Case_TheFileHeldIsTheFileThatWasRead_AsWritten { designAsWritten and caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_TheFileHeldIsTheFileThatWasRead_SecondLook { designSecondLook and caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_TheFileHeldIsTheFileThatWasRead_FlushLocked { designFlushLocked and caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// One batch: its own result appears at one path, and what an outsider left at the other.
+pred caseWhatAppearsIsWhatWasAsked {
+  some r: Run, disj q1, q2: r.batch {
+    asksForAChange[q1] and asksForAChange[q2]
+    eventually (replaces[r, q1] and q1.path.(Disk.names').bytes' = q1.result[q1.madeFor] and no Outside.left[r.temp])
+    eventually (replaces[r, q2] and q2.path.(Disk.names').bytes' != q2.result[q2.madeFor])
+  }
+}
+run Case_WhatAppearsIsWhatWasAsked_AsWritten { designAsWritten and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_WhatAppearsIsWhatWasAsked_SecondLook { designSecondLook and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_WhatAppearsIsWhatWasAsked_FlushLocked { designFlushLocked and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_WhatAppearsIsWhatWasAsked_MergeWithoutHash { designMergeWithoutHash and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// An outsider has written, Kerf has replaced, and a crash gives the path other contents than it just had,
+// from a file that no outsider left like that.
+pred caseACrashLeavesAWholeFile {
+  some p: Path, c: Contents | eventually (outside and after eventually (crashShows[p, c] and c != seenAt[p]
+    and some Run.temp & fileAt[p]))
+}
+run Case_ACrashLeavesAWholeFile_AsWritten { designAsWritten and caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ACrashLeavesAWholeFile_SecondLook { designSecondLook and caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ACrashLeavesAWholeFile_FlushLocked { designFlushLocked and caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// The exception: a file torn from an outsider's write.
+pred caseACrashLeavesAWholeFile_Torn {
+  some p: Path, c: Contents | (c != seenAt[p]) until
+    (Now.op = Crash and c != seenAt[p] and p.(Disk.names') in Outside.loose and c = p.(Disk.names').bytes')
+}
+run Case_ACrashLeavesAWholeFile_Torn_AsWritten { designAsWritten and caseACrashLeavesAWholeFile_Torn } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// The old file, after an outsider has made the old one.
+pred caseACrashLeavesTheOldFileOrTheNewOne_Old {
+  some r: Run, q: r.batch | asksForAChange[q] and eventually (outside and after eventually (flushesWithACleanStage[r, q]
+    and after ((not (outside or Now.op = SwapStaged)) until (Now.op = Crash and r.phase = Renamed
+      and q.path.(Disk.names').bytes' = q.madeFor))))
+}
+run Case_ACrashLeavesTheOldFileOrTheNewOne_Old_FlushLocked { designFlushLocked and caseACrashLeavesTheOldFileOrTheNewOne_Old } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// The new file, after an outsider has made the old one.
+pred caseACrashLeavesTheOldFileOrTheNewOne_New {
+  some r: Run, q: r.batch | asksForAChange[q] and eventually (outside and after eventually (flushesWithACleanStage[r, q]
+    and after ((not (outside or Now.op = SwapStaged)) until (Now.op = Crash and r.phase = Renamed
+      and q.path.(Disk.names').bytes' = q.result[q.madeFor]))))
+}
+run Case_ACrashLeavesTheOldFileOrTheNewOne_New_FlushLocked { designFlushLocked and caseACrashLeavesTheOldFileOrTheNewOne_New } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// The write is reported, an outsider has acted, the system crashes, and the result is there.
+pred caseAReportedWriteSurvivesACrash {
+  some r: Run, q: r.batch, c: Contents | asksForAChange[q] and eventually (outside and after eventually (
+    installsFlushed[r, q, c] and after ((not someoneElseTakesOver[r, q]) until (Now.op = Crash
+      and q in r.reported and after seenAt[q.path] = c))))
+}
+run Case_AReportedWriteSurvivesACrash_AsWritten { designAsWritten and caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AReportedWriteSurvivesACrash_SecondLook { designSecondLook and caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AReportedWriteSurvivesACrash_FlushLocked { designFlushLocked and caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// Two files, an outsider between the readings, and a write.
+pred caseEveryFileIsReadBeforeTheFirstWrite {
+  some r: Run, disj q1, q2: r.batch | eventually (readsWhatItNames[r, q1] and after eventually (outside
+    and after eventually (readsWhatItNames[r, q2] and after eventually writes[r])))
+}
+run Case_EveryFileIsReadBeforeTheFirstWrite_AsWritten { designAsWritten and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_EveryFileIsReadBeforeTheFirstWrite_SecondLook { designSecondLook and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_EveryFileIsReadBeforeTheFirstWrite_FlushLocked { designFlushLocked and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_EveryFileIsReadBeforeTheFirstWrite_MergeWithoutHash { designMergeWithoutHash and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// Both requests fit, and the other Kerf writes one of them.
+pred caseABatchThatNamesOnePathTwiceWritesNothing {
+  eventually outside
+  some disj r1, r2: Run, disj q1, q2: r1.batch | q1.path = q2.path and q1.hash = q2.hash and q1.hash = seenAt[q1.path]
+    and q1 in r2.batch and eventually does[r1, Refuse] and eventually writes[r2]
+}
+run Case_ABatchThatNamesOnePathTwiceWritesNothing_AsWritten { designAsWritten and caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ABatchThatNamesOnePathTwiceWritesNothing_SecondLook { designSecondLook and caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ABatchThatNamesOnePathTwiceWritesNothing_FlushLocked { designFlushLocked and caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// Two files are installed and reported, and an outsider has acted.
+pred caseAReportedWriteHappened {
+  eventually outside
+  some r: Run | #r.batch = 2 and (all q: r.batch | asksForAChange[q] and eventually installs[r, q])
+    and eventually r.batch in r.reported
+}
+run Case_AReportedWriteHappened_AsWritten { designAsWritten and caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AReportedWriteHappened_SecondLook { designSecondLook and caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AReportedWriteHappened_FlushLocked { designFlushLocked and caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// An outsider has made one of the files; then two files are written.
+pred caseAnUndisturbedRunFinishes {
+  some r: Run | outside and not twoFilesAreWritten[r] and after twoFilesAreWritten[r]
+}
+run Case_AnUndisturbedRunFinishes_AsWritten { designAsWritten and caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AnUndisturbedRunFinishes_SecondLook { designSecondLook and caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AnUndisturbedRunFinishes_FlushLocked { designFlushLocked and caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// A run ends because its file changed under the lock, and the other one because it is done.
+pred caseEveryRunEnds {
+  some disj r1, r2: Run | getsTurns[r1] and getsTurns[r2] and eventually (some Disk.lock.r1 and outside
+    and after eventually (does[r1, Refuse] and after eventually finished[r2])) and some r2.batch
+}
+run Case_EveryRunEnds_AsWritten { designAsWritten and caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_EveryRunEnds_SecondLook { designSecondLook and caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_EveryRunEnds_FlushLocked { designFlushLocked and caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+
+// A lock is held while an outsider acts, and is gone when the file is reported.
+pred caseALockEndsWithItsFile {
+  some r: Run | eventually (some Disk.lock.r and outside and after eventually (some Disk.lock.r
+    and after (no Disk.lock.r and r.target in r.reported)))
+}
+run Case_ALockEndsWithItsFile_AsWritten { designAsWritten and caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ALockEndsWithItsFile_SecondLook { designSecondLook and caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ALockEndsWithItsFile_FlushLocked { designFlushLocked and caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
 
 // ============================================================================
 // 7. Runs
 // ============================================================================
 
 pred onlyKerf { always not (outside or Now.op = Crash) }
-pred refusedFor[r: Run, w: Why] { does[r, Refuse] and mayRefuse[r, w] }
+pred refusedFor[r: Run, w: Why] { does[r, Refuse] and Now.why = w }
 pred changesSomething[q: Request] { carriesItsHash[q] and q.result[q.madeFor] != q.madeFor }
-
-run Nominal_ABatchOfTwoFilesIsWritten {
-  onlyKerf
-  some r: Run | #r.batch = 2 and (all q: r.batch | changesSomething[q])
-    and eventually (r.batch in r.reported and all q: r.batch | seenAt[q.path] = q.result[q.madeFor])
-} for 3 but 5 File, 1..14 steps expect 1
 
 // --- The attack is made, reaches the comparison named, and is refused there.
 
@@ -625,6 +920,19 @@ run Nominal_ABatchOfTwoFilesIsWritten {
 run Attack_StaleEdits {
   some r: Run, q: r.batch | changesSomething[q] and seenAt[q.path] = q.madeFor
     and eventually (outside and after eventually (refusedFor[r, StaleAtStart] and seenAt[q.path] != q.madeFor))
+} for 3 but 5 File, 1..14 steps expect 1
+
+// RFC 4, `E0506`.
+run Attack_OnePathTwice {
+  some r: Run, disj q1, q2: r.batch | q1.path = q2.path and eventually refusedFor[r, AskedTwice]
+} for 3 but 5 File, 1..14 steps expect 1
+
+run Nominal_NothingIsAsked { some r: Run | no r.batch and eventually does[r, End] } for 3 but 5 File, 1..14 steps expect 1
+
+// Decision D3(a): a merge that does not say what it was made for is refused, and nothing is written.
+run Attack_MergeWithoutAHash {
+  onlyKerf
+  some r: Run | (some q: r.batch | no q.hash and some fileAt[q.path]) and eventually refusedFor[r, NoHash]
 } for 3 but 5 File, 1..14 steps expect 1
 
 // The same batch is sent again after it was applied (charter F-4).
@@ -802,9 +1110,11 @@ run Limit_TheBatchWasNeverGoodAtOnce {
     and always (r.phase = Idle implies some q: r.batch | not fits[q]) and eventually r.phase = Checked
 } for 3 but 5 File, 1..14 steps expect 1
 
-// X1, decision D3: the person merged against contents that the disk no longer held.
+// X1, decision D3(b), and RFC 3 section 5.3 as far as it says anything: the person merged against
+// contents that the disk no longer held. Under D3(a) this does not happen, see
+// `Attack_MergeWithoutAHash`. It stays until the owner has answered D3.
 run Limit_MergeHasNoHash {
-  onlyKerf
+  some MergeWithoutHash and onlyKerf
   some r: Run, q: r.batch | no q.hash and seenAt[q.path] != q.madeFor
     and eventually (replaces[r, q] and seenAt[q.path] != q.madeFor and after eventually q in r.reported)
 } for 3 but 5 File, 1..14 steps expect 1

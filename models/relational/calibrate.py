@@ -2,11 +2,17 @@
 """Check the Alloy models in this directory and measure whether their checks test anything.
 
 For each model:
-  1. Run every command and compare the result with its `expect`. The `Attack_*` runs show an
-     attack that is made and refused; the `Limit_*` runs show what the design does not prevent.
-  2. Plant each fault of mutants.json in a copy of the model. Every check named there must fail.
+  0. Read it, without a solver: every check has a run `Case_<check>`, or `Case_<check>_<which>`, in the
+     same scope; every step and every reason to refuse has a fault that makes it impossible; and every
+     waived restatement names two faults, one that accepts too much and one that accepts too little.
+  1. Run every command and compare the result with its `expect`. The `Case_*` runs meet the condition
+     of a check in the case it is about. The `Attack_*` runs show an attack that is made and refused;
+     the `Limit_*` runs show what the design does not prevent.
+  2. Plant each fault of mutants.json in a copy of the model. Every command named there must then give
+     the opposite of its `expect`: a check finds a counterexample, or a case is gone.
   3. Run tauten's alloy-referee, which generates its own mutants, with the accepted findings
-     of referee-allow.json, each with a reason. Any other finding fails this script.
+     of referee-allow.json, each with a reason. Any other finding fails this script. It solves several
+     hundred variants, so it reads a copy of KerfInPlace with the smaller scopes of REFEREE below.
 
 `--deep` instead runs only the checks, each in a larger scope (DEEP below), which takes up to an
 hour for each check.
@@ -39,9 +45,12 @@ COMMAND = re.compile(r"^(check|run)\s+(\w+)(.*?)(?=^(?:check|run|assert|pred|fun
 EXPECT = re.compile(r"\bexpect\s+([01])\s*\Z")
 
 DEEP = {
-    "KerfInPlace": "3 but 2 Path, 5 File, 14..14 steps",
+    "KerfInPlace": "@DEEP@",
     "KerfEditSets": "6 but 5 Edit, 2 Arrival",
 }
+
+# Only for the referee. What it says about a clause is said of this scope.
+REFEREE = {"KerfInPlace": "3 but 2 Run, 2 Request, 1 Path, 4 File, 9..9 steps"}
 
 
 def die(message):
@@ -61,6 +70,33 @@ def expectations(model):
     if not found:
         die(f"{model.name}: no commands")
     return found
+
+
+def structure(model, mutants, allow):
+    """What can be seen without a solver: problems, as texts."""
+    text = re.sub(r"/\*.*?\*/|//[^\n]*|--[^\n]*", "", model.read_text(), flags=re.S)
+    scopes = {name: re.search(r"(for\s[^{}]*?)\s*\bexpect", rest, re.S).group(1)
+              for _, name, rest in COMMAND.findall(text)}
+    expected = expectations(model)
+    problems = []
+    for check in (n for n, (kind, _) in expected.items() if kind == "check"):
+        cases = [n for n in expected if n == f"Case_{check}" or n.startswith(f"Case_{check}_")]
+        if not cases:
+            problems.append(f"check {check} has no run Case_{check}")
+        problems += [f"{case} is not in the scope of {check}" for case in cases if scopes[case] != scopes[check]]
+    planted = {m["name"] for m in mutants}
+    for kind in ("Op", "Why"):
+        for listed in re.findall(rf"\benum {kind} \{{([^}}]*)\}}", text):
+            for step in re.findall(r"\w+", listed):
+                if step != "Nothing" and f"never_{step}" not in planted:
+                    problems.append(f"no planted fault never_{step}: a step or a reason that is impossible")
+    for entry in allow:
+        if "restates" in entry.get("flag", "") or "too_much" in entry or "too_little" in entry:
+            for way in ("too_much", "too_little"):
+                fault = next((m for m in mutants if m["name"] == entry.get(way)), None)
+                if not fault or entry["assert"] not in fault["caught_by"]:
+                    problems.append(f"waiver of {entry['assert']}: no fault that accepts {way} and that it catches")
+    return problems
 
 
 def solve(job):
@@ -105,21 +141,29 @@ def run_commands(alloy, model, out, args):
 
 def run_deep(alloy, model, out, args):
     """The same for the checks only, in a copy of the model with the larger scope."""
+    return run_commands(alloy, rescoped(model, DEEP[model.stem], out), out, args)
+
+
+def rescoped(model, scope, out):
+    """A copy of the model with this scope on every check, and without its runs."""
     text, count = re.subn(r"^(check\s+\w+)\s+for\s.*?\s(expect\s+[01])$",
-                          rf"\1 for {DEEP[model.stem]} \2", model.read_text(), flags=re.M)
-    text = re.sub(r"^run\s+\w+\s*\{.*?^\}[^\n]*$", "", text, flags=re.M | re.S)
+                          rf"\1 for {scope} \2", model.read_text(), flags=re.M)
+    text = re.sub(r"^run\s+\w+\s*\{.*?\}\s*for\s[^\n{}]*expect\s+[01]$", "", text, flags=re.M | re.S)
     if count != sum(kind == "check" for kind, _ in expectations(model).values()):
-        die(f"{model.name}: not every check could be widened")
+        die(f"{model.name}: not every check got the scope")
+    if re.search(r"^run\b", text, re.M):
+        die(f"{model.name}: a run is left in the copy")
     out.mkdir(parents=True, exist_ok=True)
     copy = out / model.name
     copy.write_text(text)
-    return run_commands(alloy, copy, out, args)
+    return copy
 
 
 def run_mutants(alloy, model, out, mutants, args):
     """The same after planting each fault that is meant for this model."""
     source = model.read_text()
-    jobs, labels = [], []
+    expected = expectations(model)
+    jobs, labels, normal = [], [], []
     for mutant in mutants:
         text = source
         for old, new in mutant["edits"]:
@@ -132,15 +176,17 @@ def run_mutants(alloy, model, out, mutants, args):
         planted.write_text(text)
         for name in mutant["caught_by"]:
             jobs.append((alloy, planted, name, folder / name, args))
-            labels.append(f"fault {mutant['name']}, check {name}")
+            labels.append(f"fault {mutant['name']}, {expected[name][0]} {name}")
+            normal.append(expected[name][1])
     problems, open_ = [], []
     with ThreadPoolExecutor(args.jobs) as pool:
-        for label, (got, seconds) in zip(labels, pool.map(solve, jobs)):
-            mark = "OPEN" if got is None else "ok" if got else "WRONG"
-            print(f"  {mark:5} {label}: {'no answer' if got is None else 'caught' if got else 'NOT caught'} ({seconds:.0f} s)")
+        for label, usual, (got, seconds) in zip(labels, normal, pool.map(solve, jobs)):
+            caught = got is not None and got != usual
+            mark = "OPEN" if got is None else "ok" if caught else "WRONG"
+            print(f"  {mark:5} {label}: {'no answer' if got is None else 'caught' if caught else 'NOT caught'} ({seconds:.0f} s)")
             if got is None:
                 open_.append(label)
-            elif not got:
+            elif not caught:
                 problems.append(f"{label}: not caught")
     return problems, open_
 
@@ -148,7 +194,9 @@ def run_mutants(alloy, model, out, mutants, args):
 def run_referee(alloy, referee, model, out, allow, args):
     """The same after a referee run."""
     out.mkdir(parents=True, exist_ok=True)
-    entries = [{k: v for k, v in entry.items() if k != "model"}
+    if model.stem in REFEREE:
+        model = rescoped(model, REFEREE[model.stem], out / "model")
+    entries = [{k: v for k, v in entry.items() if k not in ("model", "too_much", "too_little")}
                for entry in allow["allow"] if entry["model"] == model.stem]
     allow_file = out / "allow.json"
     allow_file.write_text(json.dumps({"version": allow["version"], "allow": entries}, indent=2))
@@ -202,7 +250,8 @@ def main():
         checks = {n for n, (kind, _) in expectations(model).items() if kind == "check"}
         caught = {c for m in mine for c in m["caught_by"]}
         problems = [f"no planted fault for check {c}" for c in sorted(checks - caught)]
-        problems += [f"mutants.json names an unknown check {c}" for c in sorted(caught - checks)]
+        problems += [f"mutants.json names an unknown command {c}" for c in sorted(caught - set(expectations(model)))]
+        problems += structure(model, mine, [e for e in allow["allow"] if e["model"] == name])
         open_ = []
         steps = [lambda: run_commands(alloy, model, out / "base", args),
                  lambda: run_mutants(alloy, model, out / "faults", mine, args)]
