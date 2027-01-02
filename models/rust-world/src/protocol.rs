@@ -1,15 +1,19 @@
 //! Step-by-step `kerf splice --in-place` state machine (RFC 4 §4.2 + repairs).
 //!
-//! Models every step in `docs/checks/in-place-protocol-facts.md` §1:
-//! - Step 0: Open `--root`, walk to parent directory of each path without following symlinks
-//! - Step 1: Read & validate ALL files in the batch in memory (unless mutant disables batch pre-check)
-//! - Step 2: Create staged `.kerf-tmp-*` file with `O_CREAT | O_EXCL | O_NOFOLLOW`
+//! Design-stage executable sketch of the protocol described in
+//! `docs/checks/in-place-protocol-facts.md` §1 (kerf has no shipped in-place Rust crate yet).
+//!
+//! Steps:
+//! - Step 0: Open `--root`, check batch validity & D3(a) hash requirement
+//! - Step 1: Walk to parent (`O_NOFOLLOW | O_DIRECTORY`), read & validate ALL files in batch
+//! - Step 2: (If `root_recheck_6c`: verify `parent_fd` is still inside `--root`), then create
+//!   staged `.kerf-tmp-*` file with `O_CREAT | O_EXCL | O_NOFOLLOW`
 //! - Step 3: Write new bytes, preserve mode, `fsync` staged file
-//! - Step 4: Re-open leaf in `parent_fd` (`O_NOFOLLOW`)
+//! - Step 4: Re-open leaf in `parent_fd` (`O_NOFOLLOW`, regular file)
 //! - Step 5: Acquire non-blocking advisory `flock(LOCK_EX | LOCK_NB)`
-//! - Step 6: Verify `(st_dev, st_ino)` (if port carries `FileId`) and `sha256` of opened file
+//! - Step 6: Verify `(st_dev, st_ino)` (if `carry_file_id`) and `sha256` of opened file
 //! - Step 6a (`FlushLocked`, #22): `fsync(verify_fd)` and `fsync(parent_fd)` before rename
-//! - Step 6b (`SecondLook`, #22): `statat(parent_fd, leaf, O_NOFOLLOW) == fstat(verify_fd)`
+//! - Step 6b (`SecondLook`, #22): `statat(parent_fd, leaf, AT_SYMLINK_NOFOLLOW) == fstat(verify_fd)`
 //! - Step 6c (`RootRecheck`, #26): Re-walk from `root_fd` (`O_NOFOLLOW | O_DIRECTORY`) to verify
 //!   `parent_fd` is still inside `--root` at the requested path
 //! - Step 6d (`StagedRecheck`, #26 case 4): Verify staged name still points to staged inode
@@ -33,57 +37,65 @@ pub struct BatchTarget {
     pub new_bytes: Vec<u8>,
 }
 
-/// Configuration toggling between `BaselineBuggy` (RFC 4 §4.2 as written), `Repaired`,
-/// and individual planted mutants to prove every check is killable.
+/// Configuration toggling between `BaselineBuggy` (pre-repair protocol), `Repaired`,
+/// and individual switches / planted faults (`W5` / `W6`).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProtocolConfig {
-    /// Step 6a (#22): flush locked file & parent dir before rename so crashes never
-    /// resurrect an older ancestor file.
+    /// Step 6a (#22): flush locked file & parent dir before rename.
     pub flush_locked_6a: bool,
+    /// Sub-switch of 6a: flush locked `verify_fd` (false = dir-only mutant).
+    pub flush_locked_file_6a: bool,
     /// Step 6b (#22, Replay 1): `statat(parent_fd, leaf) == fstat(verify_fd)` under lock.
     pub second_look_6b: bool,
-    /// Step 6c (#26, Replay 2): re-walk from `root_fd` right before rename to confirm
-    /// `parent_fd` is still reachable at `rel_path` inside `--root`.
+    /// Step 6c (#26, Replay 2): re-walk from `root_fd` before Step 2 and before Step 7.
     pub root_recheck_6c: bool,
     /// Step 6d (#26 case 4, Finding 8): verify staged name still holds staged inode & hash.
     pub staged_recheck_6d: bool,
     /// Charter D3(a) (Finding 3): refuse requests with `expected_sha256 == None` (`E0506`).
-    /// When false, falls back to D3(b) (or raw unguarded overwrite if `d3b_check_step1_hash` is false).
     pub d3a_require_hash: bool,
-    /// When `d3a_require_hash == false`, whether D3(b) pins step 6 against the hash read in step 1.
+    /// When `d3a_require_hash == false`, whether D3(b) pins step 6 against step 1 hash.
     pub d3b_pin_step1_hash: bool,
     /// Issue #34: port carries `(st_dev, st_ino)` from step 1 into step 6.
     pub carry_file_id: bool,
-    /// Issue #31: generate unique temp names with `EEXIST` retry instead of deterministic PID-seq.
+    /// Issue #31: CSPRNG-seeded unique temp names with `EEXIST` retry.
     pub unique_temp_with_retry: bool,
-    /// Issue #28 case C / #34: emit `ReplacedDurabilityUnknown` on step 8 `fsync(parent)` EIO
-    /// instead of misreporting `written: true` or failing silently.
+    /// Issue #28 case C / #34: emit `ReplacedDurabilityUnknown` on step 8 `fsync(parent)` EIO.
     pub three_way_durability_outcome: bool,
     /// RFC 4 §4.2(3) (Statement 9): read & validate ALL files in batch before writing any file.
     pub validate_all_before_write: bool,
     /// RFC 4 §4.2(3) (#29, Statement 13): skip staging/lock/rename on `no_change`.
     pub skip_on_no_change: bool,
-    /// Step 8 durability flush (`fsync(parent_fd)`). Mutant sets `false` to kill Statement 5.
+    /// Step 3 staged file durability flush (`fsync(staged_fd)`).
+    pub flush_staged_step3: bool,
+    /// Step 8 directory durability flush (`fsync(parent_fd)`).
     pub flush_dir_step8: bool,
+    /// Preserve original file mode from Step 1 onto staged file (RFC 4 §4.2(4)).
+    pub preserve_mode: bool,
     /// Optional chunked step 6 read (for witnessing `Limit_TheHashOfAFileThatNeverWas`).
     pub chunked_step6_read: bool,
-    // --- Explicit planted mutants (Findings 1 & 2) ---
-    /// Finding 1 mutant: step 7 rename is dead/disabled so Kerf gets stuck forever holding lock!
+    // --- Explicit planted mutants (W6) ---
+    /// Finding 1 mutant: step 7 rename is dead/disabled so Kerf stalls holding lock!
     pub mutant_dead_replace: bool,
     /// Finding 1 mutant: step 9 / refusal forgets to close `verify_fd`, leaking `flock`!
     pub mutant_leak_lock: bool,
     /// Finding 2 mutant: batch stops after committing file 0, silently skipping remaining files!
     pub mutant_stop_after_first_file: bool,
-    /// Issue #28 case C mutant: reports `written: true` even when step 8 `fsync(parent)` returns EIO!
+    /// Issue #28 case C mutant: reports `written: true` even when step 8 `fsync(parent)` fails!
     pub mutant_report_written_on_dir_fsync_eio: bool,
+    /// Planted fault: ignores `renameat` error at step 7 and continues to report `written: true`!
+    pub mutant_ignore_rename_error: bool,
+    /// Planted fault: refusal blindly unlinks `staged_name` even if swapped by another program!
+    pub mutant_unlink_foreign_staged_on_refusal: bool,
 }
 
 impl ProtocolConfig {
-    /// RFC 4 §4.2 as originally written (before repairs).
+    /// Pre-repair baseline configuration (lacks steps 6a–6d, D3(a), `FileId`, unique temp retry,
+    /// and 3-way durability outcome).
     #[must_use]
     pub const fn baseline_buggy() -> Self {
         Self {
             flush_locked_6a: false,
+            flush_locked_file_6a: false,
             second_look_6b: false,
             root_recheck_6c: false,
             staged_recheck_6d: false,
@@ -94,12 +106,16 @@ impl ProtocolConfig {
             three_way_durability_outcome: false,
             validate_all_before_write: true,
             skip_on_no_change: true,
+            flush_staged_step3: true,
             flush_dir_step8: true,
+            preserve_mode: true,
             chunked_step6_read: false,
             mutant_dead_replace: false,
             mutant_leak_lock: false,
             mutant_stop_after_first_file: false,
             mutant_report_written_on_dir_fsync_eio: true,
+            mutant_ignore_rename_error: false,
+            mutant_unlink_foreign_staged_on_refusal: true,
         }
     }
 
@@ -108,6 +124,7 @@ impl ProtocolConfig {
     pub const fn repaired() -> Self {
         Self {
             flush_locked_6a: true,
+            flush_locked_file_6a: true,
             second_look_6b: true,
             root_recheck_6c: true,
             staged_recheck_6d: true,
@@ -118,12 +135,16 @@ impl ProtocolConfig {
             three_way_durability_outcome: true,
             validate_all_before_write: true,
             skip_on_no_change: true,
+            flush_staged_step3: true,
             flush_dir_step8: true,
+            preserve_mode: true,
             chunked_step6_read: false,
             mutant_dead_replace: false,
             mutant_leak_lock: false,
             mutant_stop_after_first_file: false,
             mutant_report_written_on_dir_fsync_eio: false,
+            mutant_ignore_rename_error: false,
+            mutant_unlink_foreign_staged_on_refusal: false,
         }
     }
 }
@@ -160,6 +181,8 @@ pub struct ActiveCommit {
     pub step6d_passed: bool,
     // Exact per-commit final-gap flags (NEVER a permanent Foreign taint — Finding 8!):
     pub in_gap_bytes_mutated: bool,
+    /// Bytes written by an outside `OutsideOverwrite` strictly after step 6 into the locked inode.
+    pub in_gap_locked_overwrite_bytes: Option<Vec<u8>>,
     pub in_gap_name_replaced: bool,
     pub in_gap_parent_moved: bool,
     pub in_gap_staged_tampered: bool,
@@ -181,6 +204,7 @@ impl ActiveCommit {
             step6c_passed: false,
             step6d_passed: false,
             in_gap_bytes_mutated: false,
+            in_gap_locked_overwrite_bytes: None,
             in_gap_name_replaced: false,
             in_gap_parent_moved: false,
             in_gap_staged_tampered: false,
@@ -220,6 +244,8 @@ pub struct CommitRecord {
     pub expected_sha256: Option<String>,
     pub step1_sha256: String,
     pub expected_new_bytes: Vec<u8>,
+    pub expected_mode: u32,
+    pub actual_installed_mode: u32,
     /// Bytes at `root/<rel_path>` immediately BEFORE rename (if path existed under root).
     pub pre_rename_root_bytes: Option<Vec<u8>>,
     /// Bytes of the staged file actually renamed into place.
@@ -231,6 +257,7 @@ pub struct CommitRecord {
     /// Whether all batch files had completed step 1 before this step 7 ran.
     pub all_batch_validated_before_write: bool,
     pub in_gap_bytes_mutated: bool,
+    pub in_gap_locked_overwrite_bytes: Option<Vec<u8>>,
     pub in_gap_name_replaced: bool,
     pub in_gap_parent_moved: bool,
     pub in_gap_staged_tampered: bool,
@@ -288,17 +315,43 @@ impl KerfRun {
         )
     }
 
-    /// Cleanly abort this run with `err`, unlinking any staged temp file and releasing FDs/locks
-    /// (unless `mutant_leak_lock` is intentionally active).
+    /// Canonical key for exact BFS/DFS deduplication (omits `steps_taken` which never gates behavior).
+    #[must_use]
+    pub fn dedup_clone(&self) -> Self {
+        let mut copy = self.clone();
+        copy.steps_taken = 0;
+        copy
+    }
+
+    /// Cleanly abort this run with `err`, unlinking ONLY our own staged inode and releasing FDs/locks.
     fn refuse(&mut self, fs: &mut MemFs, err: PortError) {
         if let Some(active) = self.active.take() {
             if let Some(staged_fd) = active.staged_fd {
                 fs.close(staged_fd);
             }
-            if let (Some(staged_name), Some(prep)) =
-                (active.staged_name, self.prepared.get(active.file_idx))
-            {
-                let _ = fs.unlinkat(prep.parent_fd, &staged_name);
+            if let (Some(staged_name), Some(prep)) = (
+                active.staged_name,
+                self.prepared.get(active.file_idx).cloned(),
+            ) {
+                let should_unlink = if self.cfg.mutant_unlink_foreign_staged_on_refusal {
+                    true
+                } else {
+                    // Never unlink outside `--root` if parent escaped (#26 / Statement 8),
+                    // and never delete another program's file if staged_name was swapped!
+                    let parent_safe = !self.cfg.root_recheck_6c
+                        || self.verify_parent_still_under_root(fs, &prep).is_ok();
+                    parent_safe
+                        && match (
+                            active.staged_id,
+                            fs.statat_nofollow(prep.parent_fd, &staged_name),
+                        ) {
+                            (Some(ours), Ok(cur)) => cur == ours,
+                            _ => false,
+                        }
+                };
+                if should_unlink {
+                    let _ = fs.unlinkat(prep.parent_fd, &staged_name);
+                }
             }
             if !self.cfg.mutant_leak_lock
                 && let Some(vfd) = active.verify_fd
@@ -318,6 +371,44 @@ impl KerfRun {
         }
         if let Some(rfd) = self.root_fd.take() {
             fs.close(rfd);
+        }
+    }
+
+    /// Re-walk from `root_fd` component-by-component with `O_NOFOLLOW | O_DIRECTORY`
+    /// to verify `prep.parent_fd` is STILL the live directory reachable at `prep.parent_segments`.
+    fn verify_parent_still_under_root(
+        &self,
+        fs: &mut MemFs,
+        prep: &PreparedFile,
+    ) -> Result<(), PortError> {
+        let Some(root_fd) = self.root_fd else {
+            return Err(PortError::E0101IoError);
+        };
+        let actor = self.actor();
+        let mut cur_fd = root_fd;
+        let mut opened = Vec::new();
+        for seg in &prep.parent_segments {
+            match fs.openat_dir_nofollow(actor, cur_fd, seg) {
+                Ok(next_fd) => {
+                    opened.push(next_fd);
+                    cur_fd = next_fd;
+                }
+                Err(err) => {
+                    for fd in opened {
+                        fs.close(fd);
+                    }
+                    return Err(err);
+                }
+            }
+        }
+        let cur_dir_ino = fs.fstat(cur_fd).ok().map(|(fid, _)| fid.ino);
+        for fd in opened {
+            fs.close(fd);
+        }
+        if cur_dir_ino == Some(prep.parent_ino) {
+            Ok(())
+        } else {
+            Err(PortError::E0104PathEscapeOrSymlink)
         }
     }
 
@@ -350,7 +441,6 @@ impl KerfRun {
     }
 
     fn do_step0(&mut self, fs: &mut MemFs) -> bool {
-        // Check duplicate paths in batch (RFC 4:109 / facts §1)
         let mut seen = BTreeSet::new();
         for target in &self.batch {
             if !seen.insert(target.rel_path.clone()) {
@@ -361,7 +451,6 @@ impl KerfRun {
                 self.refuse(fs, PortError::E0104PathEscapeOrSymlink);
                 return true;
             }
-            // D3(a): refuse any request missing a hash up front!
             if self.cfg.d3a_require_hash && target.expected_sha256.is_none() {
                 self.refuse(fs, PortError::E0506MalformedRequest);
                 return true;
@@ -394,7 +483,6 @@ impl KerfRun {
             return true;
         };
 
-        // Walk component-by-component with O_NOFOLLOW | O_DIRECTORY
         let mut cur_fd = root_fd;
         let mut opened_intermediates = Vec::new();
         for seg in parent_segs {
@@ -412,7 +500,6 @@ impl KerfRun {
                 }
             }
         }
-        // Keep only the parent_fd (if parent_segs was empty, duplicate root_fd via open_root)
         let parent_fd = if let Some(last) = opened_intermediates.pop() {
             for fd in opened_intermediates {
                 fs.close(fd);
@@ -476,7 +563,6 @@ impl KerfRun {
         });
 
         if !self.cfg.validate_all_before_write {
-            // Mutant (Statement 9 violation): immediately commit this file before reading file idx+1!
             self.next_commit_idx = idx;
             self.begin_commit_for_current(fs);
         } else if idx + 1 < self.batch.len() {
@@ -490,7 +576,6 @@ impl KerfRun {
 
     fn begin_commit_or_finish(&mut self, fs: &mut MemFs) {
         if self.cfg.mutant_stop_after_first_file && self.next_commit_idx >= 1 {
-            // Finding 2 mutant: silently finish after file 0!
             if !self.cfg.mutant_leak_lock {
                 self.close_all_run_fds(fs);
             }
@@ -517,7 +602,6 @@ impl KerfRun {
         let idx = self.next_commit_idx;
         let prep = self.prepared[idx].clone();
         if prep.no_change && self.cfg.skip_on_no_change {
-            // Statement 13 (#29): zero disk writes, report speaks of step 1!
             self.reports.push(SpliceReportV1 {
                 path: prep.rel_path,
                 old_sha256: prep.step1_sha256.clone(),
@@ -540,29 +624,34 @@ impl KerfRun {
 
     fn do_step2(&mut self, fs: &mut MemFs) -> bool {
         let actor = self.actor();
-        let Some(active) = self.active.as_mut() else {
+        let Some(file_idx) = self.active.as_ref().map(|a| a.file_idx) else {
             self.refuse(fs, PortError::E0101IoError);
             return true;
         };
-        let prep = &self.prepared[active.file_idx];
+        let prep = self.prepared[file_idx].clone();
+
+        // Repaired (#26): verify parent directory is STILL inside `--root` BEFORE staging a file,
+        // so moving the parent out after Step 1 cannot cause Step 2/3 to write outside `--root`!
+        if self.cfg.root_recheck_6c
+            && let Err(err) = self.verify_parent_still_under_root(fs, &prep)
+        {
+            self.refuse(fs, err);
+            return true;
+        }
 
         let max_attempts = if self.cfg.unique_temp_with_retry {
-            8
+            16
         } else {
             1
         };
         let mut created = None;
         for attempt in 0..max_attempts {
             let candidate_name = if self.cfg.unique_temp_with_retry {
-                // Deterministic pseudo-unique name per (run_id, pid, seq, attempt) with fixed prefix (#31)
-                let tag = self
-                    .id
-                    .wrapping_mul(0x9e37_79b9)
-                    .wrapping_add(self.seq_counter.wrapping_mul(31))
-                    .wrapping_add(attempt);
-                format!(".kerf-tmp-{}-{}-{tag:08x}", self.pid, self.seq_counter)
+                // CSPRNG-seeded unique name (#31): independent of PID or test run id!
+                let nonce = fs.next_random_nonce();
+                format!(".kerf-tmp-{nonce:016x}")
             } else {
-                // Baseline RFC 4 §4.2(4): predictable `.kerf-tmp-<pid>-<seq>` collides with leftovers!
+                // Pre-repair deterministic `.kerf-tmp-<pid>-<seq>` collides on leftovers!
                 format!(".kerf-tmp-{}-{}", self.pid, self.seq_counter)
             };
             match fs.create_excl_nofollow(actor, prep.parent_fd, &candidate_name, 0o600) {
@@ -588,14 +677,28 @@ impl KerfRun {
             self.refuse(fs, PortError::E0101IoError);
             return true;
         };
-        active.staged_name = Some(name);
-        active.staged_fd = Some(fd);
-        active.staged_id = Some(staged_id);
+        if let Some(active) = self.active.as_mut() {
+            active.staged_name = Some(name);
+            active.staged_fd = Some(fd);
+            active.staged_id = Some(staged_id);
+        }
         self.phase = Phase::Step3WriteAndFlushStaged;
         true
     }
 
     fn do_step3(&mut self, fs: &mut MemFs) -> bool {
+        let Some(file_idx) = self.active.as_ref().map(|a| a.file_idx) else {
+            self.refuse(fs, PortError::E0101IoError);
+            return true;
+        };
+        let prep = self.prepared[file_idx].clone();
+        // Verify parent directory is STILL inside `--root` before writing bytes into staged_fd (#26 / Statement 8)!
+        if self.cfg.root_recheck_6c
+            && let Err(err) = self.verify_parent_still_under_root(fs, &prep)
+        {
+            self.refuse(fs, err);
+            return true;
+        }
         let Some(active) = self.active.as_mut() else {
             self.refuse(fs, PortError::E0101IoError);
             return true;
@@ -604,13 +707,19 @@ impl KerfRun {
             self.refuse(fs, PortError::E0101IoError);
             return true;
         };
-        let prep = &self.prepared[active.file_idx];
-        if let Err(err) = fs.write_all_and_chmod(sfd, &prep.new_bytes, prep.step1_mode, true) {
+        let target_mode = if self.cfg.preserve_mode {
+            prep.step1_mode
+        } else {
+            0o600
+        };
+        if let Err(err) = fs.write_all_and_chmod(sfd, &prep.new_bytes, target_mode, true) {
             fs.close(sfd);
             self.refuse(fs, err);
             return true;
         }
-        if let Err(err) = fs.fsync_file(sfd, true) {
+        if self.cfg.flush_staged_step3
+            && let Err(err) = fs.fsync_file(sfd, true)
+        {
             fs.close(sfd);
             self.refuse(fs, err);
             return true;
@@ -697,7 +806,6 @@ impl KerfRun {
             return true;
         };
 
-        // Issue #34: only compare `(st_dev, st_ino)` if the port carried `FileId` from step 1!
         if self.cfg.carry_file_id && cur_id != prep.step1_id {
             self.refuse(fs, PortError::E0501StaleOrContended);
             return true;
@@ -728,7 +836,7 @@ impl KerfRun {
         let hash_to_check = match (&prep.expected_sha256, self.cfg.d3b_pin_step1_hash) {
             (Some(h), _) => Some(h.as_str()),
             (None, true) => Some(prep.step1_sha256.as_str()),
-            (None, false) => None, // BaselineBuggy Finding 3: hashless --merge skips hash check!
+            (None, false) => None,
         };
         if let Some(expected) = hash_to_check
             && cur_hash != expected
@@ -766,7 +874,9 @@ impl KerfRun {
             return true;
         };
         let parent_fd = self.prepared[active.file_idx].parent_fd;
-        if let Err(err) = fs.fsync_file(vfd, false) {
+        if self.cfg.flush_locked_file_6a
+            && let Err(err) = fs.fsync_file(vfd, false)
+        {
             self.refuse(fs, err);
             return true;
         }
@@ -827,42 +937,18 @@ impl KerfRun {
     /// `O_NOFOLLOW | O_DIRECTORY` to verify `parent_fd` is STILL the live directory
     /// reachable at `rel_path` inside `--root`!
     fn do_step6c(&mut self, fs: &mut MemFs) -> bool {
-        let actor = self.actor();
-        let Some(active) = self.active.as_mut() else {
+        let Some(file_idx) = self.active.as_ref().map(|a| a.file_idx) else {
             self.refuse(fs, PortError::E0101IoError);
             return true;
         };
-        let Some(root_fd) = self.root_fd else {
-            self.refuse(fs, PortError::E0101IoError);
-            return true;
-        };
-        let prep = &self.prepared[active.file_idx];
-        let mut cur_fd = root_fd;
-        let mut opened = Vec::new();
-        for seg in &prep.parent_segments {
-            match fs.openat_dir_nofollow(actor, cur_fd, seg) {
-                Ok(next_fd) => {
-                    opened.push(next_fd);
-                    cur_fd = next_fd;
-                }
-                Err(err) => {
-                    for fd in opened {
-                        fs.close(fd);
-                    }
-                    self.refuse(fs, err);
-                    return true;
-                }
-            }
-        }
-        let cur_dir_ino = fs.fstat(cur_fd).ok().map(|(fid, _)| fid.ino);
-        for fd in opened {
-            fs.close(fd);
-        }
-        if cur_dir_ino != Some(prep.parent_ino) {
-            self.refuse(fs, PortError::E0104PathEscapeOrSymlink);
+        let prep = self.prepared[file_idx].clone();
+        if let Err(err) = self.verify_parent_still_under_root(fs, &prep) {
+            self.refuse(fs, err);
             return true;
         }
-        active.step6c_passed = true;
+        if let Some(active) = self.active.as_mut() {
+            active.step6c_passed = true;
+        }
         self.phase = if self.cfg.staged_recheck_6d {
             Phase::Step6dStagedRecheck
         } else {
@@ -914,7 +1000,7 @@ impl KerfRun {
 
     fn do_step7(&mut self, fs: &mut MemFs) -> bool {
         if self.cfg.mutant_dead_replace {
-            // Finding 1 mutant: rename is unsatisfiable / permanently dead while holding lock!
+            // Finding 1 mutant: rename is permanently dead while holding lock!
             return false;
         }
         let Some(active) = self.active.as_ref() else {
@@ -927,24 +1013,28 @@ impl KerfRun {
         };
         let prep = self.prepared[active.file_idx].clone();
 
-        // Capture ground-truth pre-rename observations
         let pre_outside = fs.snapshot_outside_tree();
         let pre_root_bytes = fs.read_live_in_root(&prep.rel_path);
-        let staged_bytes_now = fs
+        let (staged_bytes_now, staged_mode_now) = fs
             .openat_file_nofollow(self.actor(), prep.parent_fd, &staged_name)
             .ok()
             .and_then(|fd| {
                 let b = fs.read_all(fd).ok();
+                let m = fs.fstat(fd).ok().map(|(_, mode)| mode);
                 fs.close(fd);
-                b
+                b.zip(m)
             })
-            .unwrap_or_default();
+            .unwrap_or((Vec::new(), 0));
 
-        // Check whether parent_fd is currently reachable at `prep.parent_segments` under `--root`
         let landed_under_root = self.is_parent_currently_under_root(fs, &prep);
 
         if let Err(err) = fs.renameat(prep.parent_fd, &staged_name, prep.parent_fd, &prep.leaf) {
-            self.refuse(fs, err);
+            if !self.cfg.mutant_ignore_rename_error {
+                self.refuse(fs, err);
+                return true;
+            }
+            // Planted fault: ignores rename error and proceeds to Step 8 / Step 9!
+            self.phase = Phase::Step8FlushDir;
             return true;
         }
 
@@ -957,12 +1047,15 @@ impl KerfRun {
             expected_sha256: prep.expected_sha256.clone(),
             step1_sha256: prep.step1_sha256.clone(),
             expected_new_bytes: prep.new_bytes.clone(),
+            expected_mode: prep.step1_mode,
+            actual_installed_mode: staged_mode_now,
             pre_rename_root_bytes: pre_root_bytes,
             actual_installed_bytes: staged_bytes_now,
             landed_under_root,
             mutated_outside_root,
             all_batch_validated_before_write: self.prepared.len() == self.batch.len(),
             in_gap_bytes_mutated: active.in_gap_bytes_mutated,
+            in_gap_locked_overwrite_bytes: active.in_gap_locked_overwrite_bytes.clone(),
             in_gap_name_replaced: active.in_gap_name_replaced,
             in_gap_parent_moved: active.in_gap_parent_moved,
             in_gap_staged_tampered: active.in_gap_staged_tampered,
@@ -1026,7 +1119,6 @@ impl KerfRun {
             && self.cfg.three_way_durability_outcome
             && !self.cfg.mutant_report_written_on_dir_fsync_eio
         {
-            // Repaired (#28 case C & #34): emit 3rd outcome, NOT `written: true`!
             self.reports.push(SpliceReportV1 {
                 path: prep.rel_path,
                 old_sha256: prep.step1_sha256,

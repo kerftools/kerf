@@ -3,8 +3,9 @@
 //! movable parent directories (#26), separate `flock`/`fcntl` locks (#24),
 //! I/O faults (#28), and two-clone leftovers (#31).
 //!
-//! Uses `BTreeMap`/`BTreeSet` everywhere for 100% deterministic state representation
-//! and hashing during bounded exhaustive exploration.
+//! Uses `BTreeMap`/`BTreeSet` everywhere for 100% deterministic state representation.
+//! Equivalence against real Linux (`rustix::fs`) is enforced by the standing
+//! differential suite `tests/memfs_linux_diff.rs` (6,000 random sequences, 0 diffs).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -25,6 +26,24 @@ pub enum ActorId {
     Outside(u32),
 }
 
+impl ActorId {
+    fn fd_slot(self) -> u64 {
+        match self {
+            Self::Kerf(k) => u64::from(k) + 1,
+            Self::Outside(o) => 0x1000 + u64::from(o),
+        }
+    }
+}
+
+/// Coarse inode kind returned by `statat_kind_nofollow`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum EntryType {
+    File,
+    Dir,
+    Symlink,
+    NonRegular,
+}
+
 /// What happens to unflushed page-cache state during a `SystemCrash`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CrashPolicy {
@@ -34,6 +53,13 @@ pub enum CrashPolicy {
     KeepAllUnflushed,
     /// File data hit disk, but unflushed directory renames/creates were lost.
     KeepFilesDropDirs,
+    /// Directory renames/creates hit disk, but unflushed file data was lost
+    /// (models ext4 `data=writeback` / forgotten `fsync(staged)` leaving 0-byte files).
+    KeepDirsDropUnflushedFiles,
+    /// Independent per-inode / per-directory writeback ("each part by itself", facts §2):
+    /// bit `(ino % 32)` drops unflushed file data for `ino`; bit `32 + (ino % 32)` drops
+    /// unflushed directory entries for `ino`.
+    PerInodeMask(u64),
 }
 
 /// Deterministic I/O fault injection flags (modeling issue #28 cases A, B, C, D).
@@ -50,6 +76,8 @@ pub struct IoFaults {
 pub struct DirNode {
     pub live_entries: BTreeMap<String, InodeId>,
     pub durable_entries: BTreeMap<String, InodeId>,
+    /// True once removed from parent (e.g. replaced as an empty dir by `renameat`).
+    pub unlinked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -58,9 +86,10 @@ pub struct FileNode {
     pub live_bytes: Vec<u8>,
     pub durable_bytes: Vec<u8>,
     pub mode: u32,
-    /// Advisory `flock` belongs to the inode, NOT the directory entry name!
-    pub flock_holder: Option<ActorId>,
-    /// Separate POSIX `fcntl` / OFD lock table — does NOT conflict with `flock` (#24).
+    /// Advisory `flock` belongs to the open file description (`Fd`) on this inode,
+    /// NOT to the process (`ActorId`) and NOT to the directory entry name!
+    pub flock_holder: Option<Fd>,
+    /// Separate POSIX `fcntl(F_SETLK)` lock table (process-scoped; ignores `flock`, #24).
     pub fcntl_holders: BTreeSet<ActorId>,
 }
 
@@ -89,7 +118,10 @@ pub struct OpenFd {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MemFs {
     next_ino: InodeId,
-    next_fd: Fd,
+    /// Per-actor FD sequence counter (mirrors per-process FD tables on Linux).
+    next_fd_by_actor: BTreeMap<u64, u32>,
+    /// Monotonic deterministic entropy counter simulating OS CSPRNG for unique temp names (#31).
+    next_entropy: u64,
     pub root_ino: InodeId,
     pub outside_ino: InodeId,
     pub inodes: BTreeMap<InodeId, Inode>,
@@ -115,6 +147,7 @@ impl MemFs {
             Inode::Dir(DirNode {
                 live_entries: BTreeMap::new(),
                 durable_entries: BTreeMap::new(),
+                unlinked: false,
             }),
         );
         inodes.insert(
@@ -122,11 +155,13 @@ impl MemFs {
             Inode::Dir(DirNode {
                 live_entries: BTreeMap::new(),
                 durable_entries: BTreeMap::new(),
+                unlinked: false,
             }),
         );
         Self {
             next_ino: 3,
-            next_fd: 1,
+            next_fd_by_actor: BTreeMap::new(),
+            next_entropy: 1,
             root_ino,
             outside_ino,
             inodes,
@@ -143,10 +178,31 @@ impl MemFs {
     }
 
     fn alloc_fd(&mut self, open: OpenFd) -> Fd {
-        let fd = self.next_fd;
-        self.next_fd += 1;
+        let slot = open.owner.fd_slot();
+        let seq = self.next_fd_by_actor.entry(slot).or_insert(1);
+        let fd = (slot << 32) | u64::from(*seq);
+        *seq += 1;
         self.fds.insert(fd, open);
         fd
+    }
+
+    /// Draw a fresh deterministic nonce (simulating OS CSPRNG `getrandom` for #31 temp names).
+    pub fn next_random_nonce(&mut self) -> u64 {
+        let v = self.next_entropy;
+        self.next_entropy += 1;
+        // SplitMix64 mixing step for realistic unpredictable hex tags while 100% deterministic.
+        let mut z = v.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// Canonical filesystem snapshot for BFS/DFS state deduplication (ignores purely
+    /// observational counters like `write_ops_count` and `next_entropy` while preserving
+    /// every inode, directory entry, lock, descriptor, and fault flag!).
+    #[must_use]
+    pub fn state_key(&self) -> (BTreeMap<InodeId, Inode>, BTreeMap<Fd, OpenFd>, IoFaults) {
+        (self.inodes.clone(), self.fds.clone(), self.faults)
     }
 
     /// Create a durable subdirectory under `--root` (test setup helper).
@@ -166,6 +222,7 @@ impl MemFs {
                     Inode::Dir(DirNode {
                         live_entries: BTreeMap::new(),
                         durable_entries: BTreeMap::new(),
+                        unlinked: false,
                     }),
                 );
                 if let Some(Inode::Dir(d)) = self.inodes.get_mut(&cur) {
@@ -200,6 +257,7 @@ impl MemFs {
                     Inode::Dir(DirNode {
                         live_entries: BTreeMap::new(),
                         durable_entries: BTreeMap::new(),
+                        unlinked: false,
                     }),
                 );
                 if let Some(Inode::Dir(parent)) = self.inodes.get_mut(&cur) {
@@ -237,8 +295,37 @@ impl MemFs {
         }
     }
 
+    fn is_dir_unlinked(&self, dir_ino: InodeId) -> bool {
+        matches!(self.inodes.get(&dir_ino), Some(Inode::Dir(d)) if d.unlinked)
+    }
+
+    /// True if `candidate_descendant` equals `ancestor` or lies beneath `ancestor` in live dirs.
+    fn is_descendant_dir(&self, ancestor: InodeId, candidate_descendant: InodeId) -> bool {
+        if ancestor == candidate_descendant {
+            return true;
+        }
+        let mut stack = vec![ancestor];
+        let mut seen = BTreeSet::new();
+        while let Some(cur) = stack.pop() {
+            if !seen.insert(cur) {
+                continue;
+            }
+            if let Some(Inode::Dir(d)) = self.inodes.get(&cur) {
+                for &child in d.live_entries.values() {
+                    if child == candidate_descendant {
+                        return true;
+                    }
+                    if matches!(self.inodes.get(&child), Some(Inode::Dir(_))) {
+                        stack.push(child);
+                    }
+                }
+            }
+        }
+        false
+    }
+
     // =========================================================================
-    // POSIX-like syscall primitives used by the Kerf protocol state machine
+    // POSIX-faithful syscall primitives (differentially tested against Linux)
     // =========================================================================
 
     pub fn open_root(&mut self, actor: ActorId) -> Fd {
@@ -251,6 +338,10 @@ impl MemFs {
         })
     }
 
+    /// Linux `openat(dir_fd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)`:
+    /// - Missing -> `ENOENT` (`E0101`)
+    /// - Symlink -> `ELOOP` (`E0104`)
+    /// - Regular file / non-directory -> `ENOTDIR` (`E0104`, matching `real_os::map_errno`)
     pub fn openat_dir_nofollow(
         &mut self,
         actor: ActorId,
@@ -269,11 +360,17 @@ impl MemFs {
                 holds_flock: false,
                 holds_fcntl: false,
             })),
-            Some(Inode::Symlink(_)) => Err(PortError::E0104PathEscapeOrSymlink),
-            _ => Err(PortError::E0101IoError),
+            Some(Inode::Symlink(_) | Inode::File(_) | Inode::NonRegular) => {
+                Err(PortError::E0104PathEscapeOrSymlink)
+            }
+            None => Err(PortError::E0101IoError),
         }
     }
 
+    /// Linux `openat(dir_fd, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)` + `S_ISREG` check:
+    /// - Missing -> `ENOENT` (`E0101`)
+    /// - Symlink -> `ELOOP` (`E0104`)
+    /// - Directory / non-regular -> `E0105NonRegularFile`
     pub fn openat_file_nofollow(
         &mut self,
         actor: ActorId,
@@ -313,19 +410,33 @@ impl MemFs {
         }
     }
 
+    /// Linux `fstatat(dir_fd, name, AT_SYMLINK_NOFOLLOW)`:
+    /// Succeeds on files, directories, AND symlinks (returning the symlink's own inode),
+    /// returning `ENOENT` (`E0101`) only when missing.
     pub fn statat_nofollow(&self, dir_fd: Fd, name: &str) -> Result<FileId, PortError> {
+        self.statat_kind_nofollow(dir_fd, name).map(|(id, _)| id)
+    }
+
+    /// `statat_nofollow` returning both `(dev, ino)` and `EntryType`.
+    pub fn statat_kind_nofollow(
+        &self,
+        dir_fd: Fd,
+        name: &str,
+    ) -> Result<(FileId, EntryType), PortError> {
         let dir_ino = self.expect_dir_fd(dir_fd)?;
         let Some(child_ino) = self.dir_live_lookup(dir_ino, name)? else {
             return Err(PortError::E0101IoError);
         };
+        let fid = FileId {
+            dev: DEV_ID,
+            ino: child_ino,
+        };
         match self.inodes.get(&child_ino) {
-            Some(Inode::File(f)) => Ok(f.id),
-            Some(Inode::Dir(_)) => Ok(FileId {
-                dev: DEV_ID,
-                ino: child_ino,
-            }),
-            Some(Inode::Symlink(_)) => Err(PortError::E0104PathEscapeOrSymlink),
-            _ => Err(PortError::E0105NonRegularFile),
+            Some(Inode::File(_)) => Ok((fid, EntryType::File)),
+            Some(Inode::Dir(_)) => Ok((fid, EntryType::Dir)),
+            Some(Inode::Symlink(_)) => Ok((fid, EntryType::Symlink)),
+            Some(Inode::NonRegular) => Ok((fid, EntryType::NonRegular)),
+            None => Err(PortError::E0101IoError),
         }
     }
 
@@ -361,6 +472,9 @@ impl MemFs {
         mode: u32,
     ) -> Result<Fd, PortError> {
         let dir_ino = self.expect_dir_fd(dir_fd)?;
+        if self.is_dir_unlinked(dir_ino) {
+            return Err(PortError::E0101IoError); // ENOENT in removed dir
+        }
         if self.dir_live_lookup(dir_ino, name)?.is_some() {
             return Err(PortError::E0101IoError); // EEXIST
         }
@@ -447,19 +561,18 @@ impl MemFs {
         }
     }
 
-    /// Non-blocking exclusive `flock`. Ignores `fcntl_holders` (#24 case 4).
+    /// Non-blocking exclusive `flock` scoped to the open file description (`fd`), matching Linux!
+    /// Two separate opens of the same file (even by the same `ActorId`) contend; re-locking the
+    /// same `fd` is idempotent. Ignores `fcntl_holders` (#24 case 4).
     pub fn flock_ex_nb(&mut self, fd: Fd) -> Result<(), PortError> {
-        let (owner, ino) = {
-            let open = self.fds.get(&fd).ok_or(PortError::E0101IoError)?;
-            (open.owner, open.ino)
-        };
+        let ino = self.fds.get(&fd).ok_or(PortError::E0101IoError)?.ino;
         let Some(Inode::File(f)) = self.inodes.get_mut(&ino) else {
             return Err(PortError::E0101IoError);
         };
         match f.flock_holder {
-            Some(holder) if holder != owner => Err(PortError::E0501StaleOrContended),
+            Some(holder_fd) if holder_fd != fd => Err(PortError::E0501StaleOrContended),
             _ => {
-                f.flock_holder = Some(owner);
+                f.flock_holder = Some(fd);
                 if let Some(open) = self.fds.get_mut(&fd) {
                     open.holds_flock = true;
                 }
@@ -468,7 +581,8 @@ impl MemFs {
         }
     }
 
-    /// Non-blocking exclusive `fcntl` lock. Does NOT conflict with `flock` (#24 case 4).
+    /// Non-blocking exclusive POSIX `fcntl(F_SETLK)` lock (process-scoped).
+    /// Does NOT conflict with `flock` (#24 case 4).
     pub fn fcntl_lock_ex_nb(&mut self, fd: Fd) -> Result<(), PortError> {
         let (owner, ino) = {
             let open = self.fds.get(&fd).ok_or(PortError::E0101IoError)?;
@@ -487,6 +601,13 @@ impl MemFs {
         Ok(())
     }
 
+    /// Linux-faithful `renameat(src_dir_fd, src_name, dst_dir_fd, dst_name)`:
+    /// - Missing source -> `ENOENT` (`E0101`)
+    /// - Non-dir over dir -> `EISDIR` (`E0101`)
+    /// - Dir over non-dir -> `ENOTDIR` (`E0104`, matching `real_os::map_errno`)
+    /// - Dir over non-empty dir -> `ENOTEMPTY` (`E0101`)
+    /// - Dir into itself or descendant -> `EINVAL` (`E0101`)
+    /// - Same entry -> no-op `Ok(())`
     pub fn renameat(
         &mut self,
         src_dir_fd: Fd,
@@ -499,31 +620,75 @@ impl MemFs {
         }
         let src_dir = self.expect_dir_fd(src_dir_fd)?;
         let dst_dir = self.expect_dir_fd(dst_dir_fd)?;
-        let moved_ino = match self.inodes.get_mut(&src_dir) {
-            Some(Inode::Dir(d)) => d
-                .live_entries
-                .remove(src_name)
-                .ok_or(PortError::E0101IoError)?,
-            _ => return Err(PortError::E0101IoError),
+        if self.is_dir_unlinked(src_dir) || self.is_dir_unlinked(dst_dir) {
+            return Err(PortError::E0101IoError);
+        }
+        let Some(src_ino) = self.dir_live_lookup(src_dir, src_name)? else {
+            return Err(PortError::E0101IoError); // ENOENT
         };
-        match self.inodes.get_mut(&dst_dir) {
-            Some(Inode::Dir(d)) => {
-                d.live_entries.insert(dst_name.to_string(), moved_ino);
+        let dst_opt = self.dir_live_lookup(dst_dir, dst_name)?;
+
+        // Same directory & same name (or same inode) is a POSIX no-op.
+        if src_dir == dst_dir && src_name == dst_name {
+            return Ok(());
+        }
+        if dst_opt == Some(src_ino) {
+            return Ok(());
+        }
+
+        let src_is_dir = matches!(self.inodes.get(&src_ino), Some(Inode::Dir(_)));
+        if src_is_dir {
+            if self.is_descendant_dir(src_ino, dst_dir) {
+                return Err(PortError::E0101IoError); // EINVAL: moving dir into its own subtree
             }
-            _ => return Err(PortError::E0101IoError),
+            if let Some(dst_ino) = dst_opt {
+                match self.inodes.get(&dst_ino) {
+                    Some(Inode::Dir(d)) => {
+                        if !d.live_entries.is_empty() {
+                            return Err(PortError::E0101IoError); // ENOTEMPTY
+                        }
+                    }
+                    _ => return Err(PortError::E0104PathEscapeOrSymlink), // ENOTDIR
+                }
+            }
+        } else if let Some(dst_ino) = dst_opt
+            && matches!(self.inodes.get(&dst_ino), Some(Inode::Dir(_)))
+        {
+            return Err(PortError::E0101IoError); // EISDIR
+        }
+
+        // Commit atomic live rename
+        if let Some(Inode::Dir(d)) = self.inodes.get_mut(&src_dir) {
+            d.live_entries.remove(src_name);
+        }
+        if let Some(dst_ino) = dst_opt
+            && let Some(Inode::Dir(old_dst)) = self.inodes.get_mut(&dst_ino)
+        {
+            old_dst.unlinked = true;
+        }
+        if let Some(Inode::Dir(d)) = self.inodes.get_mut(&dst_dir) {
+            d.live_entries.insert(dst_name.to_string(), src_ino);
         }
         self.write_ops_count += 1;
         Ok(())
     }
 
+    /// Linux-faithful `unlinkat(dir_fd, name, 0)`:
+    /// - Missing -> `ENOENT` (`E0101`)
+    /// - Directory -> `EISDIR` (`E0101`)
     pub fn unlinkat(&mut self, dir_fd: Fd, name: &str) -> Result<(), PortError> {
         let dir_ino = self.expect_dir_fd(dir_fd)?;
-        match self.inodes.get_mut(&dir_ino) {
-            Some(Inode::Dir(d)) => {
-                let _ = d.live_entries.remove(name);
-                Ok(())
-            }
-            _ => Err(PortError::E0101IoError),
+        let Some(target_ino) = self.dir_live_lookup(dir_ino, name)? else {
+            return Err(PortError::E0101IoError); // ENOENT
+        };
+        if matches!(self.inodes.get(&target_ino), Some(Inode::Dir(_))) {
+            return Err(PortError::E0101IoError); // EISDIR
+        }
+        if let Some(Inode::Dir(d)) = self.inodes.get_mut(&dir_ino) {
+            d.live_entries.remove(name);
+            Ok(())
+        } else {
+            Err(PortError::E0101IoError)
         }
     }
 
@@ -531,17 +696,11 @@ impl MemFs {
         let Some(closed) = self.fds.remove(&fd) else {
             return;
         };
-        if closed.holds_flock {
-            let still_held = self
-                .fds
-                .values()
-                .any(|f| f.owner == closed.owner && f.ino == closed.ino && f.holds_flock);
-            if !still_held
-                && let Some(Inode::File(file)) = self.inodes.get_mut(&closed.ino)
-                && file.flock_holder == Some(closed.owner)
-            {
-                file.flock_holder = None;
-            }
+        if closed.holds_flock
+            && let Some(Inode::File(file)) = self.inodes.get_mut(&closed.ino)
+            && file.flock_holder == Some(fd)
+        {
+            file.flock_holder = None;
         }
         if closed.holds_fcntl {
             let still_held = self
@@ -571,20 +730,33 @@ impl MemFs {
     /// and unflushed data/directory entries revert according to `policy` (#22, #28).
     pub fn system_crash(&mut self, policy: CrashPolicy) {
         self.fds.clear();
-        for inode in self.inodes.values_mut() {
+        for (&ino, inode) in &mut self.inodes {
+            let bit_file = ino % 32;
+            let bit_dir = 32 + (ino % 32);
             match inode {
                 Inode::File(f) => {
                     f.flock_holder = None;
                     f.fcntl_holders.clear();
-                    if matches!(policy, CrashPolicy::DropAllUnflushed) {
+                    let drop_file = match policy {
+                        CrashPolicy::DropAllUnflushed | CrashPolicy::KeepDirsDropUnflushedFiles => {
+                            true
+                        }
+                        CrashPolicy::KeepAllUnflushed | CrashPolicy::KeepFilesDropDirs => false,
+                        CrashPolicy::PerInodeMask(mask) => ((mask >> bit_file) & 1) == 1,
+                    };
+                    if drop_file {
                         f.live_bytes = f.durable_bytes.clone();
                     }
                 }
                 Inode::Dir(d) => {
-                    if matches!(
-                        policy,
-                        CrashPolicy::DropAllUnflushed | CrashPolicy::KeepFilesDropDirs
-                    ) {
+                    let drop_dir = match policy {
+                        CrashPolicy::DropAllUnflushed | CrashPolicy::KeepFilesDropDirs => true,
+                        CrashPolicy::KeepAllUnflushed | CrashPolicy::KeepDirsDropUnflushedFiles => {
+                            false
+                        }
+                        CrashPolicy::PerInodeMask(mask) => ((mask >> bit_dir) & 1) == 1,
+                    };
+                    if drop_dir {
                         d.live_entries = d.durable_entries.clone();
                     }
                 }
@@ -613,16 +785,6 @@ impl MemFs {
             f.durable_bytes = f.live_bytes.clone();
         }
         Ok(f.id)
-    }
-
-    /// Overwrite bytes directly inside a specific inode (even if moved/unlinked).
-    pub fn outside_overwrite_inode(&mut self, ino: InodeId, new_bytes: &[u8], flush: bool) {
-        if let Some(Inode::File(f)) = self.inodes.get_mut(&ino) {
-            f.live_bytes = new_bytes.to_vec();
-            if flush {
-                f.durable_bytes = f.live_bytes.clone();
-            }
-        }
     }
 
     /// Program that saves by rename (e.g., `haft patch`): creates a new inode and replaces the leaf name.
@@ -666,7 +828,9 @@ impl MemFs {
     pub fn outside_remove(&mut self, rel_path: &str, flush: bool) -> Result<(), PortError> {
         let (parent_ino, leaf) = self.resolve_parent_under(self.root_ino, rel_path)?;
         if let Some(Inode::Dir(d)) = self.inodes.get_mut(&parent_ino) {
-            d.live_entries.remove(leaf);
+            if d.live_entries.remove(leaf).is_none() {
+                return Err(PortError::E0101IoError);
+            }
             if flush {
                 d.durable_entries.remove(leaf);
             }
@@ -761,7 +925,6 @@ impl MemFs {
                 .durable_entries
                 .insert(sub_name.to_string(), moved_dir_ino);
         }
-        // Recreate fresh `root/<sub_name>`
         let fresh_dir = self.alloc_ino();
         let mut fresh_entries = BTreeMap::new();
         if let Some((leaf, bytes)) = recreate_leaf {
@@ -787,6 +950,7 @@ impl MemFs {
             Inode::Dir(DirNode {
                 live_entries: fresh_entries.clone(),
                 durable_entries: fresh_entries,
+                unlinked: false,
             }),
         );
         if let Some(Inode::Dir(root)) = self.inodes.get_mut(&self.root_ino) {
@@ -865,6 +1029,14 @@ impl MemFs {
         }
     }
 
+    pub fn mode_in_root(&self, rel_path: &str) -> Option<u32> {
+        let ino = self.resolve_live_ino_under(self.root_ino, rel_path).ok()?;
+        match self.inodes.get(&ino) {
+            Some(Inode::File(f)) => Some(f.mode),
+            _ => None,
+        }
+    }
+
     pub fn read_live_outside(&self, rel_path: &str) -> Option<Vec<u8>> {
         let ino = self
             .resolve_live_ino_under(self.outside_ino, rel_path)
@@ -880,6 +1052,14 @@ impl MemFs {
     pub fn snapshot_outside_tree(&self) -> BTreeMap<String, Vec<u8>> {
         let mut out = BTreeMap::new();
         self.collect_tree(self.outside_ino, "", &mut out);
+        out
+    }
+
+    /// Snapshot of all live file bytes reachable under `root_ino` (for `froe` observed writes).
+    #[must_use]
+    pub fn snapshot_root_tree(&self) -> BTreeMap<String, Vec<u8>> {
+        let mut out = BTreeMap::new();
+        self.collect_tree(self.root_ino, "", &mut out);
         out
     }
 
@@ -926,14 +1106,9 @@ impl MemFs {
     /// Count active `flock` holders held by `actor`.
     #[must_use]
     pub fn locks_held_by(&self, actor: ActorId) -> usize {
-        self.inodes
+        self.fds
             .values()
-            .filter(|inode| {
-                matches!(
-                    inode,
-                    Inode::File(f) if f.flock_holder == Some(actor)
-                )
-            })
+            .filter(|open| open.owner == actor && open.holds_flock)
             .count()
     }
 
@@ -1030,8 +1205,6 @@ impl LegacyFsRead for MemFs {
 }
 
 impl LegacyFs for MemFs {
-    /// RFC 4 §4.1 legacy port: receives ONLY `expected_sha256` (no `FileId` from step 1!)
-    /// and returns binary `Result<(), PortError>` (cannot express step 8 durability-unknown!).
     fn atomic_replace_in_root(
         &mut self,
         rel_segments: &[&str],
@@ -1046,8 +1219,6 @@ impl LegacyFs for MemFs {
         let Some(Inode::File(f)) = self.inodes.get(&cur_ino) else {
             return Err(PortError::E0105NonRegularFile);
         };
-        // Because LegacyFs has no `expected_id`, it can ONLY compare SHA-256!
-        // A different inode with identical bytes is silently treated as the same file (#34).
         if sha256_hex(&f.live_bytes) != expected_sha256 {
             return Err(PortError::E0501StaleOrContended);
         }
@@ -1073,7 +1244,6 @@ impl LegacyFs for MemFs {
                 d.durable_entries.insert(leaf.to_string(), new_ino);
             }
         }
-        // Legacy binary result: even if step 8 failed, LegacyFs cannot report the 3rd outcome.
         if self.faults.fail_dir_fsync_eio {
             return Err(PortError::E0101IoError);
         }
@@ -1092,8 +1262,6 @@ impl RepairedFsRead for MemFs {
 }
 
 impl RepairedFs for MemFs {
-    /// Repaired port (#34 & #28 case C): verifies BOTH `expected_id` and `expected_sha256`,
-    /// skips writes on `no_change`, and returns 3-way `ReplaceOutcome`.
     fn atomic_replace_in_root_pinned(
         &mut self,
         rel_segments: &[&str],

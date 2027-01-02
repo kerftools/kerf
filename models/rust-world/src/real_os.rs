@@ -145,7 +145,7 @@ impl RealOsKerf {
         })
     }
 
-    /// Step 1: Open leaf (`O_NOFOLLOW`), read bytes, record `(dev, ino)` and SHA-256.
+    /// Step 1: Open leaf (`O_NOFOLLOW`), verify regular file (`E0105`), read bytes, record `(dev, ino)` and SHA-256.
     /// Returns `Ok(true)` if `no_change` (new bytes equal current bytes).
     pub fn step1_read(&mut self) -> Result<bool, PortError> {
         let fd = openat(
@@ -156,6 +156,9 @@ impl RealOsKerf {
         )
         .map_err(map_errno)?;
         let st = fstat(&fd).map_err(map_errno)?;
+        if rustix::fs::FileType::from_raw_mode(st.st_mode) != rustix::fs::FileType::RegularFile {
+            return Err(PortError::E0105NonRegularFile);
+        }
         let mut file = File::from(fd);
         let mut buf = Vec::new();
         file.read_to_end(&mut buf)
