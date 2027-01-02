@@ -1,6 +1,11 @@
 #![forbid(unsafe_code)]
-//! Attacks on the world itself. Each `hole_*` test passes while the hole is there: it asserts what
-//! the world does today and says in its message what a believable world would do instead.
+//! Attacks on the world itself.
+//!
+//! - `closed_*`: a hole that the attack found and that was repaired. Red means it is back.
+//! - `limit_*`: still open. It asserts the bad outcome and names its issue. Red means the limit was
+//!   repaired: turn the test round then.
+//! - `measure_*`: prints counts and asserts nothing about them.
+//! - `schedule_*`: a schedule that the repaired protocol survives.
 
 use kerf_in_place_world::explorer::{
     AdversaryBudget, ExplorationReport, drive_run_to_terminal, explore_bfs, explore_dfs,
@@ -49,9 +54,9 @@ fn run_until(w: &mut WorldState, idx: usize, phase: Phase) {
     }
 }
 
-/// Statement 8 is measured across step 7 only. Step 2 writes too.
+/// Step 2 creates a file too. It used to do so in a parent that had left the root.
 #[test]
-fn hole_repaired_kerf_leaves_a_file_outside_the_root_and_no_statement_sees_it() {
+fn closed_no_file_is_left_outside_the_root_when_the_parent_moves_before_step_2() {
     let mut w = one("sub/t.toml", ProtocolConfig::repaired());
     run_until(&mut w, 0, Phase::Step2CreateStaged);
     assert!(w.apply(&WorldAction::OutsideMoveParentOutOfRoot {
@@ -59,27 +64,19 @@ fn hole_repaired_kerf_leaves_a_file_outside_the_root_and_no_statement_sees_it() 
         recreate_leaf: Some(("t.toml".into(), b"v = 0\n".to_vec())),
     }));
     let before = w.fs.snapshot_outside_tree();
-    run_until(&mut w, 0, Phase::Step4OpenLeafForVerify);
-    assert!(w.apply(&WorldAction::SigkillKerf(0)));
-    let after = w.fs.snapshot_outside_tree();
-    println!("outside before {before:?}\noutside after  {after:?}");
-    assert_ne!(
-        before, after,
-        "the whole new contents now lie outside the root"
-    );
-    assert!(
-        w.check_invariants(CheckOptions {
-            enforce_d3a: true,
-            allow_posix_final_gap: false
-        })
-        .is_empty(),
-        "statement 8 (nothing outside the root changes) should be reported here"
-    );
+    drive_run_to_terminal(&mut w, 0, 40).unwrap();
+    assert!(matches!(w.runs[0].phase, Phase::Refused(_)));
+    assert_eq!(before, w.fs.snapshot_outside_tree());
+    let strict = CheckOptions {
+        enforce_d3a: true,
+        allow_posix_final_gap: false,
+    };
+    assert_eq!(w.check_invariants(strict), vec![]);
 }
 
-/// Statement 3 has a waiver for the whole world: any outside write to any path, for ever.
+/// Statement 3 used to be waived for the whole world by any outside write to any path.
 #[test]
-fn hole_statement_3_is_switched_off_by_an_edit_of_an_unrelated_file() {
+fn closed_statement_3_is_not_switched_off_by_an_edit_of_an_unrelated_file() {
     let replay_1 = |touch_other: bool| {
         let mut w = two_kerfs(ProtocolConfig::baseline_buggy());
         if touch_other {
@@ -102,14 +99,15 @@ fn hole_statement_3_is_switched_off_by_an_edit_of_an_unrelated_file() {
         "statement 3 is seen when nobody else is there"
     );
     assert!(
-        !replay_1(true),
-        "statement 3 should still be reported when another path was edited"
+        replay_1(true),
+        "statement 3 is still reported when another path was edited"
     );
 }
 
-/// The search does not know statements 10 and 11: a run that can never move is a leaf like any other.
+/// A run that can never move used to be a leaf like any other. Now the search counts it, and the
+/// counts make `assert_exhausted_clean` fail.
 #[test]
-fn hole_the_search_passes_a_kerf_that_can_never_rename() {
+fn closed_the_search_reports_a_kerf_that_can_never_rename() {
     let mut cfg = ProtocolConfig::repaired();
     cfg.mutant_dead_replace = true;
     for explore in [explore_bfs, explore_dfs] {
@@ -120,18 +118,15 @@ fn hole_the_search_passes_a_kerf_that_can_never_rename() {
             60,
             1_000_000,
         );
-        println!(
-            "dead rename: states={} finished={} counterexample={:?}",
-            r.states_visited, r.terminal_runs_completed, r.counterexample
-        );
-        assert!(r.counterexample.is_none());
         assert_eq!(r.terminal_runs_completed, 0, "no Kerf ever finished");
+        assert!(r.exhausted);
+        assert!(r.deadlocked_non_terminal_leaves > 0);
     }
 }
 
-/// A search that stops at a bound says "no counterexample" in the same words as one that finished.
+/// A search that stops at a bound used to look like one that finished.
 #[test]
-fn hole_a_search_cut_off_at_its_bound_reports_no_counterexample() {
+fn closed_a_search_cut_off_at_its_bound_says_so() {
     for (depth, states) in [(0, 1_000_000), (1, 1_000_000), (60, 0), (60, 1)] {
         let r = explore_bfs(
             two_kerfs(ProtocolConfig::baseline_buggy()),
@@ -140,12 +135,9 @@ fn hole_a_search_cut_off_at_its_bound_reports_no_counterexample() {
             depth,
             states,
         );
-        println!(
-            "baseline depth={depth} max_states={states}: visited={} counterexample={}",
-            r.states_visited,
-            r.counterexample.is_some()
-        );
         assert!(r.counterexample.is_none());
+        assert!(!r.exhausted, "depth {depth}, states {states}");
+        assert!(r.frontier_remaining > 0, "depth {depth}, states {states}");
     }
 }
 
@@ -223,7 +215,7 @@ fn measure_how_much_of_the_space_the_searches_cover() {
     }
 }
 
-/// No search in the author's tests switches crash or kill on. Here they are on.
+/// Two runs on one file, with outside writers, crash and kill. It stops at README limit 3 (#22).
 #[test]
 fn measure_repaired_with_crash_and_kill_in_the_search() {
     let w = two_kerfs(ProtocolConfig::repaired());
@@ -265,9 +257,9 @@ fn measure_repaired_with_crash_and_kill_in_the_search() {
     );
 }
 
-/// Names are made unique by `KerfRun::id`, which the test hands out. A real Kerf has no such number.
+/// Runs with the same numbers, as in containers, used to be blocked for ever by eight leftovers (#31).
 #[test]
-fn hole_leftovers_block_later_kerfs_when_the_id_is_not_given_by_the_test() {
+fn closed_leftovers_of_killed_runs_with_the_same_numbers_block_no_later_run() {
     let mut fs = MemFs::new();
     fs.seed_file_in_root("t.toml", b"v = 0\n", 0o644).unwrap();
     let kerf = || {
@@ -285,25 +277,16 @@ fn hole_leftovers_block_later_kerfs_when_the_id_is_not_given_by_the_test() {
         run_until(&mut w, n, Phase::Step4OpenLeafForVerify);
         assert!(w.apply(&WorldAction::SigkillKerf(n)));
     }
-    for n in 8..11 {
-        w.runs.push(kerf());
-        drive_run_to_terminal(&mut w, n, 60).unwrap();
-        assert_eq!(
-            w.runs[n].phase,
-            Phase::Refused(PortError::E0101IoError),
-            "every later run is refused for ever"
-        );
-    }
-    println!("leftovers: {:?}", w.fs.list_staged_names(""));
-    assert!(
-        w.check_invariants(CheckOptions::default()).is_empty(),
-        "statement 12 is no invariant of the world, so no search can report this"
-    );
+    assert_eq!(w.fs.list_staged_names("").len(), 8);
+    w.runs.push(kerf());
+    drive_run_to_terminal(&mut w, 8, 60).unwrap();
+    assert_eq!(w.runs[8].phase, Phase::Finished);
+    assert_eq!(w.fs.read_live_in_root("t.toml").unwrap(), b"v = 1\n");
 }
 
-/// Step 6d sees that the staged name is another program's file, and then the refusal deletes that file.
+/// Step 6d sees that the staged name is another program's file. The refusal used to delete that file.
 #[test]
-fn hole_the_repaired_refusal_deletes_another_programs_file() {
+fn closed_the_refusal_keeps_another_programs_file() {
     let mut w = one("t.toml", ProtocolConfig::repaired());
     run_until(&mut w, 0, Phase::Step6dStagedRecheck);
     let name = w.runs[0]
@@ -324,14 +307,13 @@ fn hole_the_repaired_refusal_deletes_another_programs_file() {
         Phase::Refused(PortError::StagedFileTampered)
     );
     assert_eq!(
-        w.fs.read_live_in_root(&name),
-        None,
-        "the foreign file is gone"
+        w.fs.read_live_in_root(&name).as_deref(),
+        Some(&b"only copy\n"[..]),
     );
     assert!(w.check_invariants(CheckOptions::default()).is_empty());
 }
 
-/// Crash: what it can show. All or nothing for the whole disk, one of three policies.
+/// Crash: unsynced data is lost, and an unsynced rename is undone.
 #[test]
 fn crash_loses_unsynced_data_and_undoes_an_unsynced_rename() {
     let k = ActorId::Kerf(1);
@@ -361,10 +343,12 @@ fn crash_loses_unsynced_data_and_undoes_an_unsynced_rename() {
     );
 }
 
-/// The classic empty file after a crash: the rename reached the disk, the contents did not.
-/// And a torn write, and one of two directories kept. No policy gives any of them.
+/// A crash in the middle of writing out a file can leave a part of it. No policy of the world gives
+/// that: a file keeps its old contents, its new ones, or none. Issue: #27 (what a power cut leaves).
+/// That the rename lasts and the contents are lost can be shown now, see
+/// `closed_a_crash_can_keep_a_rename_and_lose_the_contents`.
 #[test]
-fn hole_no_crash_keeps_a_rename_and_loses_the_contents_or_tears_a_write() {
+fn limit_no_crash_leaves_a_part_of_a_write() {
     let k = ActorId::Kerf(1);
     let mut fs = MemFs::new();
     fs.seed_file_in_root("t", b"old", 0o644).unwrap();
@@ -372,50 +356,58 @@ fn hole_no_crash_keeps_a_rename_and_loses_the_contents_or_tears_a_write() {
     let s = fs.create_excl_nofollow(k, d, "s", 0o600).unwrap();
     fs.write_all_and_chmod(s, b"new", 0o644, true).unwrap(); // no fsync of the staged file
     fs.renameat(d, "s", d, "t").unwrap();
-    for p in [
+    let whole = [
         CrashPolicy::DropAllUnflushed,
         CrashPolicy::KeepAllUnflushed,
         CrashPolicy::KeepFilesDropDirs,
-    ] {
+        CrashPolicy::KeepDirsDropUnflushedFiles,
+    ];
+    for p in whole
+        .into_iter()
+        .chain((0..64).map(CrashPolicy::PerInodeMask))
+    {
         let mut c = fs.clone();
         c.system_crash(p);
         let got = c.read_live_in_root("t").unwrap();
-        println!("{p:?}: {:?}", String::from_utf8_lossy(&got));
         assert!(
-            got == b"old" || got == b"new",
-            "a real disk may also give an empty or a partial file here"
+            got == b"old" || got == b"new" || got.is_empty(),
+            "{p:?} leaves a part: {got:?}"
         );
     }
 }
 
-/// The mode is carried along and never checked.
+/// The installed mode is compared with what the run itself carried from step 1, not with the mode the
+/// file had: when the run carries a wrong one, the file changes its mode and no statement fires.
+/// Issue: #39.
 #[test]
-fn hole_no_statement_is_about_the_mode() {
+fn limit_the_mode_is_compared_with_the_record_of_the_run() {
     let mut w = one("t.toml", ProtocolConfig::repaired());
     run_until(&mut w, 0, Phase::Step3WriteAndFlushStaged);
+    assert_eq!(w.fs.mode_in_root("t.toml"), Some(0o644));
     w.runs[0].prepared[0].step1_mode = 0o777;
     drive_run_to_terminal(&mut w, 0, 30).unwrap();
     assert_eq!(w.runs[0].phase, Phase::Finished);
+    assert_eq!(w.fs.mode_in_root("t.toml"), Some(0o777));
     assert!(w.check_invariants(CheckOptions::default()).is_empty());
 }
 
-/// `observed_writes` is what the run says of itself, not what changed on the disk.
+/// `observed_writes` used to be what the run says of itself, not what changed on the disk.
 #[test]
-fn hole_froe_writes_are_read_from_the_report_and_not_from_the_disk() {
+fn closed_facts_name_a_write_that_the_run_does_not_report_as_written() {
     let mut w = one("t.toml", ProtocolConfig::repaired());
     w.fs.faults.fail_dir_fsync_eio = true; // renamed, visible, reported as "durability unknown"
     let fact = observe_froe_fact_from_crash_cuts("v", &w, "e");
     drive_run_to_terminal(&mut w, 0, 40).unwrap();
     assert_eq!(w.fs.read_live_in_root("t.toml").unwrap(), b"v = 1\n");
-    println!("{}", fact.to_jsonl_line());
+    assert!(!w.runs[0].reports.iter().any(|r| r.written));
     assert!(
-        fact.observed_writes.is_empty(),
-        "the file changed and the fact says nothing was written"
+        fact.to_jsonl_line()
+            .contains(r#""observed_writes":["t.toml"]"#)
     );
 }
 
-// Schedules that the author's tests lack. They hold for `repaired()`; each goes red for one fault
-// that all 29 tests let pass when it is planted in `protocol.rs`.
+// Schedules that hold for `repaired()`. Each goes red for one fault that the first 29 tests of the
+// world let pass when it was planted in `protocol.rs`.
 
 /// Red when step 6a syncs only the directory and not the locked file.
 #[test]
@@ -489,15 +481,14 @@ fn schedule_same_bytes_in_another_file_after_step_1() {
     );
 }
 
-/// One Kerf, every writer, kill and the three crashes at every step, up to three moves.
-/// With the symbolic link among the moves the *repaired* protocol fails statement 4, and wrongly:
-/// the outsider took the directory away after the rename, and the world blames Kerf for it.
+/// One Kerf, every writer, kill and the three crashes at every step, up to three moves. With the
+/// symbolic link among the moves, the search used to blame Kerf (statement 4) for a directory that
+/// an outside program took away after the rename.
 #[test]
-fn hole_the_repaired_protocol_gets_a_false_counterexample_when_everything_is_switched_on() {
+fn closed_no_false_counterexample_when_a_link_takes_the_place_of_the_directory() {
     let r = search_one_kerf(true);
-    let c = r.counterexample.expect("the false alarm is still there");
-    println!("{}", c.format_trace());
-    assert_eq!(c.violation.statement, 4);
+    println!("one Kerf, with the link: visited={}", r.states_visited);
+    r.assert_exhausted_clean("one Kerf, with the link");
 }
 
 #[test]
@@ -564,10 +555,11 @@ fn search_one_kerf(with_link: bool) -> ExplorationReport {
     )
 }
 
-/// The repaired protocol fails statement 4 here, by moves that `proptest_schedules.rs` can draw.
-/// Thirteen longer runs of it met this after 62,000 to 2.7 million cases, about one in a million.
+/// An edit in place and a save by rename in the last gap, both without a sync, then a crash that keeps
+/// files and loses directories: the path holds the bytes of the edit, neither the old file nor the
+/// new one. README limit 6; the plain options excuse it. Issue: #22.
 #[test]
-fn hole_repaired_fails_statement_4_after_an_edit_and_a_save_in_the_last_gap() {
+fn limit_statement_4_fails_after_an_edit_and_a_save_in_the_last_gap() {
     let mut w = one("t.toml", ProtocolConfig::repaired());
     run_until(&mut w, 0, Phase::Step7Rename);
     for act in [
@@ -586,7 +578,12 @@ fn hole_repaired_fails_statement_4_after_an_edit_and_a_save_in_the_last_gap() {
     ] {
         assert!(w.apply(&act));
     }
-    let v = w.check_invariants(CheckOptions::default());
-    println!("{v:?}");
-    assert!(v.iter().any(|v| v.statement == 4));
+    assert_eq!(w.fs.read_live_in_root("t.toml").unwrap(), b"x = 1\n");
+    assert!(w.check_invariants(CheckOptions::default()).is_empty());
+    let strict = CheckOptions {
+        enforce_d3a: true,
+        allow_posix_final_gap: false,
+    };
+    let v = w.check_invariants(strict);
+    assert!(v.iter().any(|v| v.statement == 4), "{v:?}");
 }

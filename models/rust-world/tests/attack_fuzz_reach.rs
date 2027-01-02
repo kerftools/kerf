@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 
-//! How much the 10,000 random schedules of `proptest_schedules.rs` reach. The generator and the
-//! world below are a copy of that file; only the counting is new.
+//! How much the 10,000 random schedules of `proptest_schedules.rs` reached at the first attack. The
+//! generator and the world below are a copy of that file as it was then; only the counting is new.
+//! `attack_windows.rs` measures the generator that took its place.
 
 use kerf_in_place_world::memfs::{CrashPolicy, MemFs};
 use kerf_in_place_world::protocol::{BatchTarget, KerfRun, ProtocolConfig};

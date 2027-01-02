@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! The same random system calls on `MemFs` and on the real filesystem, in an own temporary folder.
 //! A sequence stops at its first difference; every kind of difference is printed with its shortest
-//! sequence. The test only asserts that there are differences; the list is in its output.
+//! sequence. The prefixes of the names are explained in `attack_world.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::OwnedFd;
@@ -325,8 +325,10 @@ fn start(base: &Path) -> Both {
     }
 }
 
+/// There were 12 kinds of difference. The one that is left is meant: the port call refuses a
+/// directory in the same call, where Linux opens it and the caller has to look at its kind.
 #[test]
-fn memfs_against_linux_known_differences() {
+fn closed_memfs_differs_from_linux_only_where_it_opens_a_directory_as_a_file() {
     let tmp = tempfile::TempDir::new().unwrap();
     let mut rng = Rng(0x9e37_79b9_7f4a_7c15);
     let mut found: BTreeMap<String, (usize, Vec<Op>)> = BTreeMap::new();
@@ -366,7 +368,8 @@ fn memfs_against_linux_known_differences() {
     }
     let kinds: BTreeSet<&str> = found.keys().map(String::as_str).collect();
     println!("{} kinds", kinds.len());
-    assert!(!kinds.is_empty(), "MemFs is not Linux, and no test said so");
+    let meant = BTreeSet::from(["open as file of dir: memfs E0105, linux ok"]);
+    assert_eq!(kinds, meant);
 }
 
 /// Linux gives a freed inode number to the next file; `MemFs` never does. So `(dev, ino)` is a
@@ -388,9 +391,9 @@ fn measure_inode_numbers_are_used_again() {
     println!("same inode number after unlink and create: {again} of 100");
 }
 
-/// Two opens of one file by one program: Linux refuses the second lock, `MemFs` grants it.
+/// Two opens of one file by one program: Linux refuses the second lock. `MemFs` used to grant it.
 #[test]
-fn hole_flock_belongs_to_the_program_and_not_to_the_open_file() {
+fn closed_flock_belongs_to_the_open_file_and_not_to_the_program() {
     let k = ActorId::Kerf(1);
     let mut fs = MemFs::new();
     fs.seed_file_in_root("t", b"x", 0o644).unwrap();
@@ -400,7 +403,7 @@ fn hole_flock_belongs_to_the_program_and_not_to_the_open_file() {
         fs.openat_file_nofollow(k, d, "t").unwrap(),
     );
     fs.flock_ex_nb(m1).unwrap();
-    assert!(fs.flock_ex_nb(m2).is_ok());
+    assert!(fs.flock_ex_nb(m2).is_err());
     let tmp = tempfile::NamedTempFile::new().unwrap();
     let (r1, r2) = (
         std::fs::File::open(tmp.path()).unwrap(),

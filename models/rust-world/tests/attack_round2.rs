@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! Second attack: the size that W3 asks for, and what the search of the world leaves out.
+//! The prefixes of the names are explained in `attack_world.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -91,6 +92,7 @@ fn moves(w: &WorldState) -> Vec<WorldAction> {
 }
 
 /// The author's searches have no staged-name moves and never this size. Counts to the end or a cap.
+/// Time: about 160 s in a debug build, 40 s with `--release`.
 #[test]
 fn measure_the_search_at_the_size_that_w3_asks_for() {
     for (max_moves, cap) in [(1, usize::MAX), (2, 2_000_000)] {
@@ -210,16 +212,19 @@ fn fails(w: &WorldState, statement: u8) -> bool {
     v.iter().any(|v| v.statement == statement)
 }
 
-/// README limit 3, and the plain options do not excuse it: a search of full size meets it.
+/// README limit 3: after one outside save by rename in the last gap of run 2, run 1 gets the lock of
+/// the new file, and the two runs overwrite each other. The plain options do not excuse it, so a
+/// search of full size stops here. Issue: #22.
 #[test]
-fn hole_statement_1_fails_after_one_save_with_the_same_bytes() {
+fn limit_statement_1_fails_after_one_save_with_the_same_bytes() {
     let w = play("1111111111x1100000000001000", &[save("sub/a", b"a0")]);
     assert!(fails(&w, 1));
 }
 
-/// False alarm: run 2 writes into the directory that was moved away, and `sub/a` keeps its bytes.
+/// False alarm: run 2 writes into the directory that was moved away, and `sub/a` keeps
+/// the bytes of run 1. Issue: #38.
 #[test]
-fn hole_statement_3_false_alarm_after_the_parent_moved_and_came_back() {
+fn limit_statement_3_false_alarm_after_the_parent_moved_and_came_back() {
     let moved = WorldAction::OutsideMoveParentOutOfRoot {
         sub_name: "sub".into(),
         recreate_leaf: Some(("a".into(), b"a0".to_vec())),
@@ -231,13 +236,15 @@ fn hole_statement_3_false_alarm_after_the_parent_moved_and_came_back() {
     let mut w = w;
     while w.runs[0].reports.is_empty() && w.apply(&WorldAction::KerfStep(0)) {}
     w.apply(&WorldAction::KerfStep(1));
-    println!("  commits of run 2: {:?}", w.runs[1].commits);
+    assert!(!w.runs[1].commits[0].landed_under_root);
+    assert_eq!(w.fs.read_live_in_root("sub/a").unwrap(), b"a1");
     assert!(fails(&w, 3));
 }
 
-/// Not among the limits of the README: one save without a sync in the last gap, and the other run syncs the directory.
+/// One outside save without a sync in the last gap of run 2; run 1 then syncs the directory, and after
+/// the crash `sub/b` is empty. Not among the limits of the README. Issue: #37.
 #[test]
-fn hole_statement_4_fails_when_the_other_run_syncs_the_directory() {
+fn limit_statement_4_fails_when_the_other_run_syncs_the_directory() {
     let w = play(
         "1111111111110000001111111111x110001x",
         &[
@@ -245,12 +252,14 @@ fn hole_statement_4_fails_when_the_other_run_syncs_the_directory() {
             WorldAction::SystemCrash(CrashPolicy::DropAllUnflushed),
         ],
     );
+    assert_eq!(w.fs.read_live_in_root("sub/b").unwrap(), b"");
     assert!(fails(&w, 4));
 }
 
-/// Closes the earlier finding that no crash keeps a rename and loses the contents.
+/// The classic empty file after a crash: the rename reached the disk, the contents did not. No policy
+/// used to give it.
 #[test]
-fn crash_can_now_keep_a_rename_and_lose_the_contents() {
+fn closed_a_crash_can_keep_a_rename_and_lose_the_contents() {
     use kerf_in_place_world::memfs::ActorId;
     let k = ActorId::Kerf(1);
     let mut fs = MemFs::new();
