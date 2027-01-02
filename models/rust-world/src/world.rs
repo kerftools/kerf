@@ -1,10 +1,12 @@
 //! Multi-actor executable world and checkers for all 13 statements of
 //! `docs/checks/in-place-protocol-facts.md` §6.
 //!
-//! Explicitly tracks per-commit POSIX final-gap events (D2(b)) with ZERO permanent
-//! `Foreign` taint waiver (Finding 8).
+//! - Per-path Statement 3 tracking (editing an unrelated path never disables Statement 3).
+//! - Statement 8 checked on EVERY Kerf step (Steps 2, 3, 7, refusal), not just Step 7.
+//! - Mode preservation checked on every commit.
+//! - Per-commit POSIX final-gap accounting (D2(b)) with ZERO permanent `Foreign` taint waiver.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::memfs::{CrashPolicy, MemFs};
 use crate::protocol::{CommitRecord, KerfRun, Phase};
@@ -87,13 +89,15 @@ impl Default for CheckOptions {
 pub struct KerfRenameWindow {
     /// Live bytes at `root/<path>` immediately before step 7 rename.
     pub old_live: Vec<u8>,
-    /// Bytes Kerf verified/flushed at step 6/6a (in case an outside writer did an unflushed
-    /// in-gap overwrite after step 6a).
+    /// Digest Kerf verified/flushed at step 6/6a.
     pub old_step1_sha: String,
     /// Bytes installed by Kerf's step 7 rename.
     pub new_bytes: Vec<u8>,
     /// True ONLY if an outside writer modified the target strictly in the final gap after 6/6b.
     pub in_gap_outside: bool,
+    /// If an outside writer overwrote the locked inode in-place (unflushed) strictly inside
+    /// the final gap after step 6a, record those exact bytes (for honest D2(b) #22 limit tracking).
+    pub in_gap_locked_overwrite_bytes: Option<Vec<u8>>,
 }
 
 /// Per-path history needed to verify crash atomicity (Statement 4) and reported durability (Statement 5).
@@ -107,15 +111,51 @@ pub struct PathCrashTrack {
     pub last_kerf_reported_sha256: Option<String>,
 }
 
+/// Recorded event where a Kerf step mutated anything under `outside_ino` (Statement 8).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OutsideMutationEvent {
+    pub kerf_id: u32,
+    pub phase: Phase,
+    pub in_gap_parent_moved: bool,
+}
+
+/// Recorded crash-time Statement 4 or Statement 5 observation (checked against `opts`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CrashCheckRecord {
+    pub statement: u8,
+    pub detail: String,
+    /// True iff this was the documented D2(b) #22 final-gap limit (unflushed in-gap overwrite
+    /// + unflushed in-gap saveByRename + KeepFilesDropDirs crash).
+    pub is_d2b_final_gap_limit: bool,
+}
+
 /// Complete deterministic world state.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WorldState {
     pub fs: MemFs,
     pub runs: Vec<KerfRun>,
-    pub outside_wrote_any_target: bool,
+    /// Paths touched by an outside writer (per-path, NEVER a global waiver for Statement 3!).
+    pub outside_touched_paths: BTreeSet<String>,
     pub path_tracks: BTreeMap<String, PathCrashTrack>,
-    pub crash_violations: Vec<(u8, String)>,
+    pub crash_records: Vec<CrashCheckRecord>,
     pub two_kerf_loss_violations: Vec<String>,
+    pub outside_mutations: Vec<OutsideMutationEvent>,
+}
+
+/// Exact canonical deduplication key for BFS/DFS (strips purely observational counters).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WorldDedupKey {
+    fs_key: (
+        BTreeMap<crate::memfs::InodeId, crate::memfs::Inode>,
+        BTreeMap<crate::memfs::Fd, crate::memfs::OpenFd>,
+        crate::memfs::IoFaults,
+    ),
+    runs: Vec<KerfRun>,
+    outside_touched_paths: BTreeSet<String>,
+    path_tracks: BTreeMap<String, PathCrashTrack>,
+    crash_records: Vec<CrashCheckRecord>,
+    two_kerf_loss_violations: Vec<String>,
+    outside_mutations: Vec<OutsideMutationEvent>,
 }
 
 impl WorldState {
@@ -124,15 +164,29 @@ impl WorldState {
         Self {
             fs,
             runs,
-            outside_wrote_any_target: false,
+            outside_touched_paths: BTreeSet::new(),
             path_tracks: BTreeMap::new(),
-            crash_violations: Vec::new(),
+            crash_records: Vec::new(),
             two_kerf_loss_violations: Vec::new(),
+            outside_mutations: Vec::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn dedup_key(&self) -> WorldDedupKey {
+        WorldDedupKey {
+            fs_key: self.fs.state_key(),
+            runs: self.runs.iter().map(KerfRun::dedup_clone).collect(),
+            outside_touched_paths: self.outside_touched_paths.clone(),
+            path_tracks: self.path_tracks.clone(),
+            crash_records: self.crash_records.clone(),
+            two_kerf_loss_violations: self.two_kerf_loss_violations.clone(),
+            outside_mutations: self.outside_mutations.clone(),
         }
     }
 
     /// Apply one `WorldAction` deterministically, updating per-commit final-gap trackers
-    /// and checking crash/durability transitions immediately.
+    /// and checking outside-root mutations and crash/durability transitions immediately.
     pub fn apply(&mut self, action: &WorldAction) -> bool {
         match action {
             WorldAction::KerfStep(idx) => self.step_kerf(*idx),
@@ -149,8 +203,7 @@ impl WorldState {
                 {
                     return false;
                 }
-                self.outside_wrote_any_target = true;
-                // Supersede reported durability because an outside writer intentionally overwrote `rel_path`.
+                self.outside_touched_paths.insert(rel_path.clone());
                 let track = self.track_mut(rel_path);
                 track.reported_durable_sha256 = None;
                 track.kerf_rename_window = None;
@@ -162,6 +215,7 @@ impl WorldState {
                             && active.step6_verified
                         {
                             active.in_gap_bytes_mutated = true;
+                            active.in_gap_locked_overwrite_bytes = Some(bytes.clone());
                         }
                     }
                 }
@@ -179,7 +233,7 @@ impl WorldState {
                 {
                     return false;
                 }
-                self.outside_wrote_any_target = true;
+                self.outside_touched_paths.insert(rel_path.clone());
                 let track = self.track_mut(rel_path);
                 track.reported_durable_sha256 = None;
                 track.kerf_rename_window = None;
@@ -198,7 +252,7 @@ impl WorldState {
                 if self.fs.outside_remove(rel_path, *flush).is_err() {
                     return false;
                 }
-                self.outside_wrote_any_target = true;
+                self.outside_touched_paths.insert(rel_path.clone());
                 let track = self.track_mut(rel_path);
                 track.reported_durable_sha256 = None;
                 track.kerf_rename_window = None;
@@ -257,11 +311,11 @@ impl WorldState {
                 {
                     return false;
                 }
-                self.outside_wrote_any_target = true;
                 let prefix = format!("{sub_name}/");
-                // Any tracked path under moved `sub_name/` now refers to the freshly recreated directory.
+                // Record per-path outside touch and clear tracks strictly under moved `sub_name/`.
                 for (path, track) in &mut self.path_tracks {
                     if path.starts_with(&prefix) {
+                        self.outside_touched_paths.insert(path.clone());
                         track.reported_durable_sha256 = None;
                         track.kerf_rename_window = None;
                     }
@@ -285,10 +339,27 @@ impl WorldState {
                 {
                     return false;
                 }
-                self.outside_wrote_any_target = true;
-                let track = self.track_mut(rel_path);
-                track.reported_durable_sha256 = None;
-                track.kerf_rename_window = None;
+                self.outside_touched_paths.insert(rel_path.clone());
+                let prefix = format!("{rel_path}/");
+                // Clear tracks for both `rel_path` AND any child path beneath it (fixes directory-symlink false alarm!).
+                for (path, track) in &mut self.path_tracks {
+                    if path == rel_path || path.starts_with(&prefix) {
+                        self.outside_touched_paths.insert(path.clone());
+                        track.reported_durable_sha256 = None;
+                        track.kerf_rename_window = None;
+                    }
+                }
+                for run in &mut self.runs {
+                    if let Some(active) = run.active.as_mut()
+                        && let Some(prep) = run.prepared.get(active.file_idx)
+                    {
+                        if prep.rel_path == *rel_path && active.step6b_passed {
+                            active.in_gap_name_replaced = true;
+                        } else if prep.rel_path.starts_with(&prefix) && active.step6c_passed {
+                            active.in_gap_parent_moved = true;
+                        }
+                    }
+                }
                 true
             }
             WorldAction::SigkillKerf(idx) => {
@@ -326,10 +397,23 @@ impl WorldState {
         };
         let prev_commits = run.commits.len();
         let prev_reports = run.reports.len();
+        let pre_phase = run.phase;
+        let pre_in_gap_parent_moved = run.active.as_ref().is_some_and(|a| a.in_gap_parent_moved);
+        let pre_outside = self.fs.snapshot_outside_tree();
 
         let progressed = self.runs[idx].step(&mut self.fs);
         if !progressed {
             return false;
+        }
+
+        // Statement 8 checked across EVERY Kerf step (Steps 2, 3, 7, refusal — no blind spots!).
+        let post_outside = self.fs.snapshot_outside_tree();
+        if pre_outside != post_outside {
+            self.outside_mutations.push(OutsideMutationEvent {
+                kerf_id: self.runs[idx].id,
+                phase: pre_phase,
+                in_gap_parent_moved: pre_in_gap_parent_moved,
+            });
         }
 
         // Process newly emitted commits
@@ -337,8 +421,8 @@ impl WorldState {
             let commit = self.runs[idx].commits[prev_commits].clone();
             let path = commit.rel_path.clone();
 
-            // Statement 3 check (two Kerfs alone never lose a reported result):
-            if !self.outside_wrote_any_target
+            // Statement 3 check (per-path! Editing an unrelated file never disables Statement 3):
+            if !self.outside_touched_paths.contains(&path)
                 && let Some(track) = self.path_tracks.get(&path)
                 && let Some(ref prev_reported) = track.last_kerf_reported_sha256
                 && commit.expected_sha256.as_deref() != Some(prev_reported.as_str())
@@ -361,8 +445,10 @@ impl WorldState {
                             new_bytes: commit.actual_installed_bytes.clone(),
                             in_gap_outside: commit.in_gap_bytes_mutated
                                 || commit.in_gap_name_replaced,
+                            in_gap_locked_overwrite_bytes: commit
+                                .in_gap_locked_overwrite_bytes
+                                .clone(),
                         });
-                // Any previous reported write is now being replaced by a new rename
                 track.reported_durable_sha256 = None;
             }
         }
@@ -380,10 +466,6 @@ impl WorldState {
                 let live_under_root = self.fs.read_live_in_root(&rep.path);
                 let track = self.track_mut(&rep.path);
                 if let Some(commit) = matching_commit {
-                    // Only assert crash survival of `rep.path` under `--root` if the rename landed
-                    // under `--root` AND no outside actor already superseded `rep.path` between step 7 and step 9.
-                    // Note: missing step 8 fsync or step 8 EIO still leaves `actual_installed_bytes` live at step 9,
-                    // so Statement 5 still catches every durability bug on subsequent crash!
                     if commit.landed_under_root
                         && live_under_root.as_deref()
                             == Some(commit.actual_installed_bytes.as_slice())
@@ -419,13 +501,14 @@ impl WorldState {
             if let Some(ref reported_sha) = track.reported_durable_sha256 {
                 let after_sha = after.as_deref().map(sha256_hex);
                 if after_sha.as_deref() != Some(reported_sha.as_str()) {
-                    self.crash_violations.push((
-                        5,
-                        format!(
+                    self.crash_records.push(CrashCheckRecord {
+                        statement: 5,
+                        detail: format!(
                             "Statement 5 violated on '{path}': reported written sha256={reported_sha} lost after crash ({policy:?}), disk now {:?}",
                             after.as_deref().map(|b| String::from_utf8_lossy(b).into_owned())
                         ),
-                    ));
+                        is_d2b_final_gap_limit: false,
+                    });
                 }
             }
 
@@ -436,20 +519,28 @@ impl WorldState {
                 let matches_old_durable_in_gap = win.in_gap_outside
                     && after.as_deref().map(sha256_hex).as_deref()
                         == Some(win.old_step1_sha.as_str());
+                // Documented #22 D2(b) final-gap limit: outsider overwrote the locked inode
+                // (unflushed) AND saved-by-rename (unflushed) strictly after step 6a/6b, then
+                // KeepFilesDropDirs reverted the dir entry to the locked inode holding those
+                // outsider-written bytes.
+                let matches_in_gap_locked_overwrite = win.in_gap_outside
+                    && win.in_gap_locked_overwrite_bytes.is_some()
+                    && after == win.in_gap_locked_overwrite_bytes;
+
                 if !matches_new && !matches_old_live && !matches_old_durable_in_gap {
-                    self.crash_violations.push((
-                        4,
-                        format!(
-                            "Statement 4 violated on '{path}': crash ({policy:?}) resurrected stale/torn bytes {:?}, expected old={:?} or new={:?}",
+                    self.crash_records.push(CrashCheckRecord {
+                        statement: 4,
+                        detail: format!(
+                            "Statement 4 violated on '{path}': crash ({policy:?}) left bytes {:?}, expected old={:?} or new={:?}",
                             after.as_deref().map(|b| String::from_utf8_lossy(b).into_owned()),
                             String::from_utf8_lossy(&win.old_live),
                             String::from_utf8_lossy(&win.new_bytes)
                         ),
-                    ));
+                        is_d2b_final_gap_limit: matches_in_gap_locked_overwrite,
+                    });
                 }
             }
         }
-        // After a crash, all active rename windows are cleared (the crashed runs are dead).
         for track in self.path_tracks.values_mut() {
             track.kerf_rename_window = None;
         }
@@ -465,31 +556,49 @@ impl WorldState {
             })
     }
 
-    /// Check all safety & lock-release invariants (Statements 1..9 and Statement 11 lock release)
-    /// against the current world state and recorded history.
+    /// Check all safety, mode-preservation, outside-root containment, and lock-release
+    /// invariants against the current world state and recorded history.
     #[must_use]
     pub fn check_invariants(&self, opts: CheckOptions) -> Vec<Violation> {
         let mut violations = Vec::new();
 
         // Statements 4 & 5 recorded during crashes
-        for (stmt, detail) in &self.crash_violations {
+        for rec in &self.crash_records {
+            if rec.is_d2b_final_gap_limit && opts.allow_posix_final_gap {
+                continue;
+            }
             violations.push(Violation {
-                statement: *stmt,
-                label: if *stmt == 4 {
+                statement: rec.statement,
+                label: if rec.statement == 4 {
                     "CrashLeavesOldOrNewWhole"
                 } else {
                     "ReportedWriteSurvivesCrash"
                 },
-                detail: detail.clone(),
+                detail: rec.detail.clone(),
             });
         }
 
-        // Statement 3: Two Kerfs alone never lose a reported result
+        // Statement 3: Two Kerfs alone never lose a reported result (per-path!)
         for detail in &self.two_kerf_loss_violations {
             violations.push(Violation {
                 statement: 3,
                 label: "TwoKerfsNeverLoseReportedWrite",
                 detail: detail.clone(),
+            });
+        }
+
+        // Statement 8 across EVERY Kerf step (Steps 2, 3, 7, refusal)
+        for ev in &self.outside_mutations {
+            if opts.allow_posix_final_gap && ev.in_gap_parent_moved {
+                continue;
+            }
+            violations.push(Violation {
+                statement: 8,
+                label: "NothingOutsideRootChanges",
+                detail: format!(
+                    "Kerf {} mutated files OUTSIDE --root during phase {:?}",
+                    ev.kerf_id, ev.phase
+                ),
             });
         }
 
@@ -514,21 +623,35 @@ impl WorldState {
                 self.check_commit_invariants(c, opts, &mut violations);
             }
 
-            // Statement 7: `written: true` is said ONLY of a file at the path under `--root`
+            // Statement 7: `written: true` requires a real commit that landed under `--root`
+            // (also catches `mutant_ignore_rename_error` reporting `written: true` with no commit!).
             for rep in &run.reports {
-                if rep.written
-                    && let Some(commit) = run.commits.iter().rev().find(|c| c.rel_path == rep.path)
-                {
-                    let gap_excused = opts.allow_posix_final_gap && commit.in_gap_parent_moved;
-                    if !commit.landed_under_root && !gap_excused {
-                        violations.push(Violation {
-                            statement: 7,
-                            label: "WrittenTrueOnlyUnderRoot",
-                            detail: format!(
-                                "Kerf {} reported written=true for '{}' but rename did NOT land under --root",
-                                run.id, rep.path
-                            ),
-                        });
+                if rep.written {
+                    match run.commits.iter().rev().find(|c| c.rel_path == rep.path) {
+                        None => {
+                            violations.push(Violation {
+                                statement: 7,
+                                label: "WrittenTrueOnlyUnderRoot",
+                                detail: format!(
+                                    "Kerf {} reported written=true for '{}' but never renamed the file",
+                                    run.id, rep.path
+                                ),
+                            });
+                        }
+                        Some(commit) => {
+                            let gap_excused =
+                                opts.allow_posix_final_gap && commit.in_gap_parent_moved;
+                            if !commit.landed_under_root && !gap_excused {
+                                violations.push(Violation {
+                                    statement: 7,
+                                    label: "WrittenTrueOnlyUnderRoot",
+                                    detail: format!(
+                                        "Kerf {} reported written=true for '{}' but rename did NOT land under --root",
+                                        run.id, rep.path
+                                    ),
+                                });
+                            }
+                        }
                     }
                 }
             }
@@ -592,7 +715,7 @@ impl WorldState {
             }
         }
 
-        // Statement 6: what Kerf installs equals the request's result (no permanent Foreign waiver!)
+        // Statement 6: what Kerf installs equals the request's result AND preserves file mode
         let staged_gap_excused = opts.allow_posix_final_gap && c.in_gap_staged_tampered;
         if c.actual_installed_bytes != c.expected_new_bytes && !staged_gap_excused {
             violations.push(Violation {
@@ -607,16 +730,13 @@ impl WorldState {
                 ),
             });
         }
-
-        // Statement 8: nothing outside `--root` changes, also if a parent directory moves
-        let parent_gap_excused = opts.allow_posix_final_gap && c.in_gap_parent_moved;
-        if c.mutated_outside_root && !parent_gap_excused {
+        if c.actual_installed_mode != c.expected_mode && !staged_gap_excused {
             violations.push(Violation {
-                statement: 8,
-                label: "NothingOutsideRootChanges",
+                statement: 6,
+                label: "InstalledModePreserved",
                 detail: format!(
-                    "Kerf {} mutated a file OUTSIDE --root while committing '{}'",
-                    c.kerf_id, c.rel_path
+                    "Kerf {} changed file mode on '{}': installed={:#o}, expected={:#o}",
+                    c.kerf_id, c.rel_path, c.actual_installed_mode, c.expected_mode
                 ),
             });
         }

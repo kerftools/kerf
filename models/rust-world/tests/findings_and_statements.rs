@@ -653,25 +653,25 @@ fn bfs_statements_1_and_3_two_kerfs_replay_1_before_vs_after() {
         ce.format_trace()
     );
 
-    // After repair (Repaired with SecondLook 6b): exhaustive BFS finds ZERO counterexamples!
+    // After repair (Repaired with SecondLook 6b): exhaustive BFS MUST exhaust the entire graph!
     let repaired = WorldState::new(fs, make_runs(ProtocolConfig::repaired()));
     let rep_report = explore_bfs(
         repaired,
         &AdversaryBudget::default(),
         CheckOptions::default(),
-        45,
-        30_000,
+        100,
+        100_000,
     );
-    assert!(
-        rep_report.counterexample.is_none(),
-        "Repaired two-Kerf BFS MUST have 0 counterexamples, found:\n{}",
-        rep_report.counterexample.unwrap().format_trace()
+    println!(
+        "W3 2-Kerf BFS: visited={}, depth={}, frontier={}, exhausted={}, completed={}",
+        rep_report.states_visited,
+        rep_report.max_depth_reached,
+        rep_report.frontier_remaining,
+        rep_report.exhausted,
+        rep_report.terminal_runs_completed
     );
-    assert!(
-        rep_report.states_visited > 50,
-        "BFS actually explored non-trivial interleavings ({})",
-        rep_report.states_visited
-    );
+    rep_report.assert_exhausted_clean("2-Kerf Replay-1 BFS");
+    assert!(rep_report.terminal_runs_completed > 0);
 }
 
 #[test]
@@ -741,20 +741,23 @@ fn bfs_two_file_batch_with_second_kerf_and_outside_move() {
         ce.format_trace()
     );
 
-    // After repair (Repaired): full-depth DFS reaches 2-file batch completion + 2nd Kerf + outside move
-    // with ZERO counterexamples across thousands of deep interleavings!
+    // After repair (Repaired): exhaustive search over the entire reachable 2-file batch + 2nd Kerf + outside move graph!
     let rep_report = explore_dfs(
         make_world(ProtocolConfig::repaired()),
         &budget,
         CheckOptions::default(),
-        50,
-        15_000,
+        100,
+        100_000,
     );
-    assert!(
-        rep_report.counterexample.is_none(),
-        "Repaired 2-file batch DFS MUST have 0 counterexamples:\n{}",
-        rep_report.counterexample.unwrap().format_trace()
+    println!(
+        "W3 2-file batch + 2nd Kerf + outside DFS: visited={}, depth={}, frontier={}, exhausted={}, two_file_batches={}",
+        rep_report.states_visited,
+        rep_report.max_depth_reached,
+        rep_report.frontier_remaining,
+        rep_report.exhausted,
+        rep_report.multi_file_batches_completed
     );
+    rep_report.assert_exhausted_clean("2-file batch + 2nd Kerf + outside DFS");
     assert!(
         rep_report.max_depth_reached >= 28 && rep_report.multi_file_batches_completed > 0,
         "DFS must actually complete 2-file batches inside the search (depth={}, completed={})",
