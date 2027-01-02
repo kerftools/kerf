@@ -410,3 +410,122 @@ fn hole_flock_belongs_to_the_program_and_not_to_the_open_file() {
     rustix::fs::flock(&r1, lock).unwrap();
     assert_eq!(rustix::fs::flock(&r2, lock), Err(Errno::WOULDBLOCK));
 }
+
+/// Kind, mode, bytes and "is this the file that handle `i` holds" for every name below the root.
+fn mem_tree(b: &Both) -> BTreeMap<String, String> {
+    use kerf_in_place_world::memfs::Inode;
+    let mut out = BTreeMap::new();
+    let mut todo = vec![(b.mem.root_ino, String::new())];
+    while let Some((ino, at)) = todo.pop() {
+        let Some(Inode::Dir(d)) = b.mem.inodes.get(&ino) else {
+            continue;
+        };
+        for (name, child) in &d.live_entries {
+            let held: Vec<usize> = (0..b.handles.len())
+                .filter(|&i| {
+                    b.mem
+                        .fds
+                        .get(&b.handles[i].mem)
+                        .is_some_and(|f| f.ino == *child)
+                })
+                .collect();
+            let path = format!("{at}/{name}");
+            let what = match b.mem.inodes.get(child) {
+                Some(Inode::Dir(_)) => {
+                    todo.push((*child, path.clone()));
+                    "dir".into()
+                }
+                Some(Inode::File(f)) => format!("file {:o} {:?}", f.mode, f.live_bytes),
+                Some(Inode::Symlink(t)) => format!("link {t}"),
+                _ => "?".into(),
+            };
+            out.insert(path, format!("{what} held by {held:?}"));
+        }
+    }
+    out
+}
+
+fn linux_tree(b: &Both, root: &Path) -> BTreeMap<String, String> {
+    use std::os::unix::fs::MetadataExt;
+    let mut out = BTreeMap::new();
+    let mut todo = vec![(root.to_path_buf(), String::new())];
+    while let Some((dir, at)) = todo.pop() {
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let e = e.unwrap();
+            let m = std::fs::symlink_metadata(e.path()).unwrap();
+            let held: Vec<usize> = (0..b.handles.len())
+                .filter(|&i| rustix::fs::fstat(&b.handles[i].real).unwrap().st_ino == m.ino())
+                .collect();
+            let path = format!("{at}/{}", e.file_name().to_str().unwrap());
+            let what = if m.is_dir() {
+                todo.push((e.path(), path.clone()));
+                "dir".into()
+            } else if m.is_symlink() {
+                format!("link {}", std::fs::read_link(e.path()).unwrap().display())
+            } else {
+                format!(
+                    "file {:o} {:?}",
+                    m.mode() & 0o777,
+                    std::fs::read(e.path()).unwrap()
+                )
+            };
+            out.insert(path, format!("{what} held by {held:?}"));
+        }
+    }
+    out
+}
+
+/// Another seed, longer sequences, and after every call the whole state left behind.
+/// Opening a directory as a file is left out: the double checks the kind in the same call.
+#[test]
+fn measure_the_state_left_behind_with_three_other_seeds() {
+    let mut found: BTreeMap<String, (usize, Vec<Op>)> = BTreeMap::new();
+    let mut calls = 0;
+    for seed in [3, 0xdead_beef, 0x1234_5678_9abc] {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let mut rng = Rng(seed);
+        for s in 0..1500 {
+            let dir = tmp.path().join(s.to_string());
+            let mut b = start(&dir);
+            let mut log = Vec::new();
+            for turn in 0..60 {
+                let op = random_op(&mut rng);
+                if let Op::OpenFile(h, n) = op
+                    && let Some(p) = b.handles.get(h).filter(|p| p.dir)
+                    && kind_of(&b, &p.real, NAMES[n]) == "dir"
+                {
+                    continue;
+                }
+                let Some(r) = apply(&mut b, op, turn) else {
+                    continue;
+                };
+                calls += 1;
+                log.push(op);
+                let (m, l) = (mem_tree(&b), linux_tree(&b, &dir));
+                let what = match r {
+                    Err(e) => e,
+                    Ok(()) if m != l => {
+                        let k = m
+                            .keys()
+                            .chain(l.keys())
+                            .find(|k| m.get(*k) != l.get(*k))
+                            .unwrap();
+                        let verb = format!("{op:?}");
+                        let verb = verb.split('(').next().unwrap();
+                        format!("state after {verb}: {:?} / {:?}", m.get(k), l.get(k))
+                    }
+                    Ok(()) => continue,
+                };
+                let e = found.entry(what).or_insert((0, log.clone()));
+                e.0 += 1;
+                break;
+            }
+            drop(b);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+    println!("{calls} calls, {} kinds of difference", found.len());
+    for (w, (n, seq)) in found.iter().take(12) {
+        println!("{n:5} {w}\n      {seq:?}");
+    }
+}

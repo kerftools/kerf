@@ -252,6 +252,8 @@ fn measure_repaired_with_crash_and_kill_in_the_search() {
         ],
         allow_sigkill: true,
         allow_crash_drop_unflushed: true,
+        allow_all_crash_policies: false,
+        check_post_leaf_recovery: false,
         max_adversary_moves: 2,
     };
     let r = explore_bfs(w, &budget, CheckOptions::default(), 60, 150_000);
@@ -541,6 +543,8 @@ fn search_one_kerf(with_link: bool) -> ExplorationReport {
         ],
         allow_sigkill: true,
         allow_crash_drop_unflushed: true,
+        allow_all_crash_policies: false,
+        check_post_leaf_recovery: false,
         max_adversary_moves: 3,
     };
     if with_link {
