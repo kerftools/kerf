@@ -3,8 +3,8 @@
 
 For each model:
   0. Read it, without a solver: every check has a run `Case_<check>`, or `Case_<check>_<which>`, in the
-     same scope; every step and every reason to refuse has a fault that makes it impossible; and every
-     waived restatement names two faults, one that accepts too much and one that accepts too little.
+     same scope and design; every check is named by a fault; every step and every reason to refuse has
+     a fault that makes it impossible; and no finding that a check restates the design is waived.
   1. Run every command and compare the result with its `expect`. The `Case_*` runs meet the condition
      of a check in the case it is about. The `Attack_*` runs show an attack that is made and refused;
      the `Limit_*` runs show what the design does not prevent.
@@ -14,8 +14,9 @@ For each model:
      of referee-allow.json, each with a reason. Any other finding fails this script. It solves several
      hundred variants, so it reads a copy of KerfInPlace with the smaller scopes of REFEREE below.
 
-`--deep` instead runs only the checks, each in a larger scope (DEEP below), which takes up to an
-hour for each check.
+KerfInPlace is frozen: it runs only if it is named, no check has finished in the scope that
+it has there, and 47 of its 60 planted faults were never run. `--resume` keeps the answers of an earlier run for every
+command whose model text, apart from comments and other commands, is the same.
 
 Needs Python 3.10+ and Alloy 6.2. Alloy is $ALLOY, or `alloy` on PATH. Several hundred solver
 runs can starve a machine: set $ALLOY to tauten's tools/alloy-referee/alloy-capped, which bounds
@@ -29,6 +30,7 @@ Exit codes: 0 all good, 1 a result or finding to look at, 2 a tool is missing or
 3 a command reached the time limit, so there is no answer.
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -41,13 +43,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-COMMAND = re.compile(r"^(check|run)\s+(\w+)(.*?)(?=^(?:check|run|assert|pred|fun|fact|sig)\b|\Z)", re.M | re.S)
+# `check Assert for ...`, `run Name {...} for ...`, and `Label: check Assert for ...` for one assert in several designs.
+COMMAND = re.compile(r"^(?:(\w+):\s*)?(check|run)\s+(\w+)(.*?)(?=^(?:\w+:\s*)?(?:check|run|assert|pred|fun|fact|sig)\b|\Z)", re.M | re.S)
 EXPECT = re.compile(r"\bexpect\s+([01])\s*\Z")
 
-DEEP = {
-    "KerfInPlace": "@DEEP@",
-    "KerfEditSets": "6 but 5 Edit, 2 Arrival",
-}
+# Not repaired further, and not evidence: see the head of the file and docs/checks/in-place-protocol-facts.md.
+# Only read if it is named on the command line. An empty `caught_by` in mutants.json means: not run.
+FROZEN = {"KerfInPlace"}
 
 # Only for the referee. What it says about a clause is said of this scope.
 REFEREE = {"KerfInPlace": "3 but 2 Run, 2 Request, 1 Path, 4 File, 9..9 steps"}
@@ -62,7 +64,8 @@ def expectations(model):
     """{command name: (kind, expected to be satisfiable)}, read from the model source."""
     text = re.sub(r"/\*.*?\*/|//[^\n]*|--[^\n]*", "", model.read_text(), flags=re.S)
     found = {}
-    for kind, name, rest in COMMAND.findall(text):
+    for label, kind, name, rest in COMMAND.findall(text):
+        name = label or name
         expect = EXPECT.search(rest)
         if not expect:
             die(f"{model.name}: command {name} has no `expect`")
@@ -75,34 +78,50 @@ def expectations(model):
 def structure(model, mutants, allow):
     """What can be seen without a solver: problems, as texts."""
     text = re.sub(r"/\*.*?\*/|//[^\n]*|--[^\n]*", "", model.read_text(), flags=re.S)
-    scopes = {name: re.search(r"(for\s[^{}]*?)\s*\bexpect", rest, re.S).group(1)
-              for _, name, rest in COMMAND.findall(text)}
+    scopes = {label or name: re.search(r"(for\s[^{}]*?)\s*\bexpect", rest, re.S).group(1)
+              for label, _, name, rest in COMMAND.findall(text)}
     expected = expectations(model)
     problems = []
     for check in (n for n, (kind, _) in expected.items() if kind == "check"):
-        cases = [n for n in expected if n == f"Case_{check}" or n.startswith(f"Case_{check}_")]
+        cases = [n for n in expected if n.startswith("Case_") and scopes[n] == scopes[check]
+                 and re.fullmatch(rf"Case_{check.partition('_')[0]}(_\w+)?", n)]
         if not cases:
-            problems.append(f"check {check} has no run Case_{check}")
-        problems += [f"{case} is not in the scope of {check}" for case in cases if scopes[case] != scopes[check]]
+            problems.append(f"check {check} has no run Case_{check} in its scope")
     planted = {m["name"] for m in mutants}
     for kind in ("Op", "Why"):
         for listed in re.findall(rf"\benum {kind} \{{([^}}]*)\}}", text):
             for step in re.findall(r"\w+", listed):
-                if step != "Nothing" and f"never_{step}" not in planted:
+                if step not in ("Nothing", "Spin") and f"never_{step}" not in planted:
                     problems.append(f"no planted fault never_{step}: a step or a reason that is impossible")
     for entry in allow:
-        if "restates" in entry.get("flag", "") or "too_much" in entry or "too_little" in entry:
-            for way in ("too_much", "too_little"):
-                fault = next((m for m in mutants if m["name"] == entry.get(way)), None)
-                if not fault or entry["assert"] not in fault["caught_by"]:
-                    problems.append(f"waiver of {entry['assert']}: no fault that accepts {way} and that it catches")
+        if "restates" in entry.get("flag", ""):
+            problems.append(f"waiver of {entry['assert']}: a check that restates the design is rewritten, not waived")
     return problems
+
+
+def essence(text, name):
+    """What the answer to one command depends on: no comments, and no other command."""
+    text = re.sub(r"/\*.*?\*/|(//|--)[^\n]*", "", text, flags=re.S)
+    text = COMMAND.sub(lambda m: m.group() if (m.group(1) or m.group(3)) == name else "", text)
+    return [name, *text.split()]
+
+
+def alloys_running():
+    return len(subprocess.run(["pgrep", "-x", "alloy"], stdout=subprocess.PIPE, text=True).stdout.split())
 
 
 def solve(job):
     """Run one command of a model: (satisfiable, or None at the time limit; seconds)."""
     alloy, model, name, out, args = job
     out.mkdir(parents=True, exist_ok=True)
+    key = hashlib.sha256(json.dumps([essence(model.read_text(), name), args.solver]).encode()).hexdigest()
+    answer = out / "answer.json"
+    if args.resume and answer.exists():
+        known = json.loads(answer.read_text())
+        if known["key"] == key:
+            return known["sat"], known["seconds"]
+    while args.slots and alloys_running() >= args.slots:
+        time.sleep(5)
     receipt = out / "receipt.json"
     receipt.unlink(missing_ok=True)
     start = time.monotonic()
@@ -119,12 +138,15 @@ def solve(job):
     results = json.loads(receipt.read_text())["commands"]
     if set(results) != {name}:
         die(f"{model.name}, {name}: unexpected receipt, commands {sorted(results)}")
-    return "solution" in results[name], time.monotonic() - start
+    sat, seconds = "solution" in results[name], time.monotonic() - start
+    answer.write_text(json.dumps({"key": key, "sat": sat, "seconds": seconds}))
+    return sat, seconds
 
 
 def run_commands(alloy, model, out, args):
     """Return (problems, commands without an answer) after running every command of the model."""
-    expected = expectations(model)
+    # The runs first: they are quick, and a case that is gone makes its check worthless.
+    expected = dict(sorted(expectations(model).items(), key=lambda item: item[1][0] == "check"))
     jobs = [(alloy, model, name, out / name, args) for name in expected]
     problems, open_ = [], []
     with ThreadPoolExecutor(args.jobs) as pool:
@@ -139,15 +161,19 @@ def run_commands(alloy, model, out, args):
     return problems, open_
 
 
-def run_deep(alloy, model, out, args):
-    """The same for the checks only, in a copy of the model with the larger scope."""
-    return run_commands(alloy, rescoped(model, DEEP[model.stem], out), out, args)
-
-
 def rescoped(model, scope, out):
-    """A copy of the model with this scope on every check, and without its runs."""
-    text, count = re.subn(r"^(check\s+\w+)\s+for\s.*?\s(expect\s+[01])$",
-                          rf"\1 for {scope} \2", model.read_text(), flags=re.M)
+    """A copy of the model without its runs, where each assert is checked once, for all designs
+    together, in this scope."""
+    seen = set()
+
+    def widen(found):
+        _, name, _, expect = found.groups()
+        if name in seen:
+            return ""
+        seen.add(name)
+        return f"check {name} for {scope} {expect}"
+
+    text, count = re.subn(r"^(\w+: )?check (\w+) for (.*?) (expect [01])$", widen, model.read_text(), flags=re.M)
     text = re.sub(r"^run\s+\w+\s*\{.*?\}\s*for\s[^\n{}]*expect\s+[01]$", "", text, flags=re.M | re.S)
     if count != sum(kind == "check" for kind, _ in expectations(model).values()):
         die(f"{model.name}: not every check got the scope")
@@ -196,7 +222,7 @@ def run_referee(alloy, referee, model, out, allow, args):
     out.mkdir(parents=True, exist_ok=True)
     if model.stem in REFEREE:
         model = rescoped(model, REFEREE[model.stem], out / "model")
-    entries = [{k: v for k, v in entry.items() if k not in ("model", "too_much", "too_little")}
+    entries = [{k: v for k, v in entry.items() if k != "model"}
                for entry in allow["allow"] if entry["model"] == model.stem]
     allow_file = out / "allow.json"
     allow_file.write_text(json.dumps({"version": allow["version"], "allow": entries}, indent=2))
@@ -215,13 +241,16 @@ def run_referee(alloy, referee, model, out, allow, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("models", nargs="*", help="model names, such as KerfInPlace (default: all)")
+    parser.add_argument("models", nargs="*", help="model names (default: all that are not frozen)")
     parser.add_argument("--out", type=Path, default=REPO / "target" / "alloy")
     parser.add_argument("--jobs", type=int, default=1, choices=(1, 2), help="parallel Alloy processes")
     parser.add_argument("--timeout", type=int, default=1800, help="seconds per command")
+    parser.add_argument("--resume", action="store_true",
+                        help="take the answer of an earlier run for a command and a model text that are the same")
+    parser.add_argument("--slots", type=int, default=0,
+                        help="wait before each command until fewer than this many Alloys run on the machine")
     parser.add_argument("--solver", default="glucose", help="SAT solver (default: glucose)")
     parser.add_argument("--skip-referee", action="store_true", help="only run the commands and the faults")
-    parser.add_argument("--deep", action="store_true", help="only run the checks, in a larger scope")
     args = parser.parse_args()
     sys.stdout.reconfigure(line_buffering=True)
 
@@ -229,7 +258,7 @@ def main():
     if not alloy:
         die("no Alloy: set $ALLOY or put `alloy` on PATH")
     referee = Path(os.environ.get("ALLOY_REFEREE", REPO.parent / "tauten/tools/alloy-referee/referee.py"))
-    if not (args.skip_referee or args.deep) and not referee.is_file():
+    if not args.skip_referee and not referee.is_file():
         die(f"no referee at {referee}: set $ALLOY_REFEREE")
     allow = json.loads((HERE / "referee-allow.json").read_text())
     mutants = json.loads((HERE / "mutants.json").read_text())
@@ -243,7 +272,7 @@ def main():
         die(f"unknown model: {', '.join(sorted(unknown))}")
 
     failed = undecided = False
-    for name in args.models or available:
+    for name in args.models or [n for n in available if n not in FROZEN]:
         print(name)
         model, out = available[name], args.out.resolve() / name
         mine = [m for m in mutants if m["model"] == name]
@@ -255,9 +284,7 @@ def main():
         open_ = []
         steps = [lambda: run_commands(alloy, model, out / "base", args),
                  lambda: run_mutants(alloy, model, out / "faults", mine, args)]
-        if args.deep:
-            steps = [lambda: run_deep(alloy, model, out / "deep", args)]
-        elif not args.skip_referee:
+        if not args.skip_referee:
             steps.append(lambda: run_referee(alloy, referee, model, out / "referee", allow, args))
         for step in steps:
             if problems:

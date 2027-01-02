@@ -1,6 +1,12 @@
 /*
  * `kerf splice --in-place`: what is true of a file that Kerf replaces while others write to it.
  *
+ * FROZEN ON 3 JANUARY 2027, AND NOT EVIDENCE. By the owner's decision the protocol goes to a small
+ * executable world: see docs/checks/in-place-protocol-facts.md. This text is a repair that was stopped.
+ * Most of its commands have never been run as they stand, so an `expect` and a sentence such as "gives
+ * this" say what is intended. THE SCOPE, before the checks, lists what did run. What the text below says about
+ * "no counterexample" is true of no check in this file.
+ *
  * Normative text: docs/rfcs/2026-12-31-cli-collet-interop-and-splice-port.md (RFC 4) sections 4.1
  *                 and 4.2; docs/rfcs/2026-12-31-model-and-completeness-basis.md (RFC 1), H1, H2.
  * Objectives:     docs/world-charter.md, accepted as proposed on 1 January 2027. Each assert names
@@ -484,6 +490,15 @@ fact Steps {
   }
 }
 
+// Only to save search. Neither line removes anything that a statement can tell apart: a pause in the
+// middle of a trace changes no state; a temporary name that is taken before the staging is taken back by
+// it, and after the rename Kerf does not use it; a run that has stopped has nothing to kill.
+fact Search {
+  always (Now.op = Nothing implies after Now.op = Nothing)
+  always (Now.op = SwapStaged implies Now.who.phase in Opened + Locked + Verified + Flushed + Looked)
+  always (Now.op = Kill implies Now.who.phase != Stopped)
+}
+
 // ============================================================================
 // 5. What an observer sees
 // ============================================================================
@@ -707,24 +722,63 @@ assert ALockEndsWithItsFile {
   always all r: Run | some Disk.lock.r implies (r.phase != Stopped and some r.target - r.reported)
 }
 
-// THE SCOPE
-// @SCOPE@
+// THE SCOPE, AND WHAT WAS RUN
+//
+// Two files need 13 states as written, 15 with the second look and 17 with the flush: the runs `Bound_*`
+// (one Kerf; one state fewer has no instance). Each check has one state more.
+// Also run on this text, as expected: the cases of the first five asserts, and those of
+// `WhatAppearsIsWhatWasAsked` without the merge.
+// NO CHECK HAS FINISHED IN ITS SCOPE. One finished in a smaller one: `AReportedWriteHappened` with the second
+// look at 14 states, too few for two files: no counterexample, 183 s. In the scope for all designs
+// together, at 18 states and before the fact `Search`, the same check had no answer when it was stopped.
+// Thirteen planted faults were run, each against one or two asserts in every design they are about; each
+// was seen (`caught_by` in mutants.json). Since the unchanged checks have no result, that shows that the checks
+// can fail, not that they pass. Nothing else here has a result: not the other cases, the runs `Attack_*`
+// and `Limit_*`, the other faults, or the referee.
 
-check LockTakersNeverLoseAWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check OnlyTheLastGapIsOpen for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check AsWrittenTheGapStartsAtTheOpening for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check TheFileHeldIsTheFileThatWasRead for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check ACrashLeavesAWholeFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check ACrashLeavesTheOldFileOrTheNewOne for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check AReportedWriteSurvivesACrash for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check EveryFileIsReadBeforeTheFirstWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check ABatchThatNamesOnePathTwiceWritesNothing for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check AReportedWriteHappened for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check AnUndisturbedRunFinishes for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check EveryRunEnds for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
-check ALockEndsWithItsFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 0
+LockTakersNeverLoseAWrite_SecondLook: check LockTakersNeverLoseAWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+LockTakersNeverLoseAWrite_FlushLocked: check LockTakersNeverLoseAWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+LockTakersNeverLoseAWrite_MergeWithoutHash: check LockTakersNeverLoseAWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 0
+OnlyTheLastGapIsOpen_SecondLook: check OnlyTheLastGapIsOpen for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+OnlyTheLastGapIsOpen_FlushLocked: check OnlyTheLastGapIsOpen for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+OnlyTheLastGapIsOpen_MergeWithoutHash: check OnlyTheLastGapIsOpen for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 0
+KerfStraysOnlyAfterAnOutsideRename_SecondLook: check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+KerfStraysOnlyAfterAnOutsideRename_FlushLocked: check KerfStraysOnlyAfterAnOutsideRename for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+AsWrittenTheGapStartsAtTheOpening_AsWritten: check AsWrittenTheGapStartsAtTheOpening for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+AsWrittenTheGapStartsAtTheOpening_AsWrittenMerge: check AsWrittenTheGapStartsAtTheOpening for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 0
+TheFileHeldIsTheFileThatWasRead_AsWritten: check TheFileHeldIsTheFileThatWasRead for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+TheFileHeldIsTheFileThatWasRead_SecondLook: check TheFileHeldIsTheFileThatWasRead for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+TheFileHeldIsTheFileThatWasRead_FlushLocked: check TheFileHeldIsTheFileThatWasRead for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+WhatAppearsIsWhatWasAsked_AsWritten: check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+WhatAppearsIsWhatWasAsked_SecondLook: check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+WhatAppearsIsWhatWasAsked_FlushLocked: check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+WhatAppearsIsWhatWasAsked_MergeWithoutHash: check WhatAppearsIsWhatWasAsked for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 0
+ACrashLeavesAWholeFile_AsWritten: check ACrashLeavesAWholeFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+ACrashLeavesAWholeFile_SecondLook: check ACrashLeavesAWholeFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+ACrashLeavesAWholeFile_FlushLocked: check ACrashLeavesAWholeFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+ACrashLeavesTheOldFileOrTheNewOne_FlushLocked: check ACrashLeavesTheOldFileOrTheNewOne for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+AReportedWriteSurvivesACrash_AsWritten: check AReportedWriteSurvivesACrash for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+AReportedWriteSurvivesACrash_SecondLook: check AReportedWriteSurvivesACrash for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+AReportedWriteSurvivesACrash_FlushLocked: check AReportedWriteSurvivesACrash for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+EveryFileIsReadBeforeTheFirstWrite_AsWritten: check EveryFileIsReadBeforeTheFirstWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+EveryFileIsReadBeforeTheFirstWrite_SecondLook: check EveryFileIsReadBeforeTheFirstWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+EveryFileIsReadBeforeTheFirstWrite_FlushLocked: check EveryFileIsReadBeforeTheFirstWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+EveryFileIsReadBeforeTheFirstWrite_MergeWithoutHash: check EveryFileIsReadBeforeTheFirstWrite for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 0
+ABatchThatNamesOnePathTwiceWritesNothing_AsWritten: check ABatchThatNamesOnePathTwiceWritesNothing for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+ABatchThatNamesOnePathTwiceWritesNothing_SecondLook: check ABatchThatNamesOnePathTwiceWritesNothing for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+ABatchThatNamesOnePathTwiceWritesNothing_FlushLocked: check ABatchThatNamesOnePathTwiceWritesNothing for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+AReportedWriteHappened_AsWritten: check AReportedWriteHappened for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+AReportedWriteHappened_SecondLook: check AReportedWriteHappened for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+AReportedWriteHappened_FlushLocked: check AReportedWriteHappened for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+AnUndisturbedRunFinishes_AsWritten: check AnUndisturbedRunFinishes for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+AnUndisturbedRunFinishes_SecondLook: check AnUndisturbedRunFinishes for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+AnUndisturbedRunFinishes_FlushLocked: check AnUndisturbedRunFinishes for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+EveryRunEnds_AsWritten: check EveryRunEnds for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+EveryRunEnds_SecondLook: check EveryRunEnds for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+EveryRunEnds_FlushLocked: check EveryRunEnds for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
+ALockEndsWithItsFile_AsWritten: check ALockEndsWithItsFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+ALockEndsWithItsFile_SecondLook: check ALockEndsWithItsFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 0
+ALockEndsWithItsFile_FlushLocked: check ALockEndsWithItsFile for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 0
 
 // --- How many states two files need. One Kerf is enough to say it: `undisturbed` keeps the others still.
 pred twoFilesAreWritten[r: Run] {
@@ -742,10 +796,6 @@ run Bound_FlushLocked_17 { some FlushLocked and no MergeWithoutHash and some r: 
 // 6b. The cases
 // ============================================================================
 
-pred designAsWritten { no SecondLook and no MergeWithoutHash }
-pred designSecondLook { some SecondLook and no FlushLocked and no MergeWithoutHash }
-pred designFlushLocked { some FlushLocked and no MergeWithoutHash }
-pred designMergeWithoutHash { some MergeWithoutHash }
 
 // A request as the design wants it: with the right hash; or, where a merge needs none, without.
 pred asksForAChange[q: Request] {
@@ -760,18 +810,18 @@ pred caseLockTakersNeverLoseAWrite {
       and after ((not breaksTheLock) until replaces[r2, q2]))))
   }
 }
-run Case_LockTakersNeverLoseAWrite_SecondLook { designSecondLook and caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_LockTakersNeverLoseAWrite_FlushLocked { designFlushLocked and caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_LockTakersNeverLoseAWrite_MergeWithoutHash { designMergeWithoutHash and caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_LockTakersNeverLoseAWrite_SecondLook { caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_LockTakersNeverLoseAWrite_FlushLocked { caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_LockTakersNeverLoseAWrite_MergeWithoutHash { caseLockTakersNeverLoseAWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 1
 
 // An outsider acts while Kerf holds the lock, not in the gap, and Kerf replaces.
 pred caseOnlyTheLastGapIsOpen {
   some r: Run, q: r.batch | asksForAChange[q] and eventually (takesALock[r] and r.target = q
     and after (((not lastGap[r, q]) until replaces[r, q]) and ((not replaces[r, q]) until outside)))
 }
-run Case_OnlyTheLastGapIsOpen_SecondLook { designSecondLook and caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_OnlyTheLastGapIsOpen_FlushLocked { designFlushLocked and caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_OnlyTheLastGapIsOpen_MergeWithoutHash { designMergeWithoutHash and caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_OnlyTheLastGapIsOpen_SecondLook { caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_OnlyTheLastGapIsOpen_FlushLocked { caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_OnlyTheLastGapIsOpen_MergeWithoutHash { caseOnlyTheLastGapIsOpen } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 1
 
 // Two Kerfs replace one path, and an outsider gives it another file while neither has looked.
 pred caseKerfStraysOnlyAfterAnOutsideRename {
@@ -782,8 +832,8 @@ pred caseKerfStraysOnlyAfterAnOutsideRename {
     eventually (byKerf[r2] and nameChanges[p])
   }
 }
-run Case_KerfStraysOnlyAfterAnOutsideRename_SecondLook { designSecondLook and caseKerfStraysOnlyAfterAnOutsideRename } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_KerfStraysOnlyAfterAnOutsideRename_FlushLocked { designFlushLocked and caseKerfStraysOnlyAfterAnOutsideRename } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_KerfStraysOnlyAfterAnOutsideRename_SecondLook { caseKerfStraysOnlyAfterAnOutsideRename } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_KerfStraysOnlyAfterAnOutsideRename_FlushLocked { caseKerfStraysOnlyAfterAnOutsideRename } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // An outsider acts after the opening, not in the gap, and Kerf replaces.
 pred caseAsWrittenTheGapStartsAtTheOpening {
@@ -791,17 +841,17 @@ pred caseAsWrittenTheGapStartsAtTheOpening {
   some r: Run, q: r.batch | asksForAChange[q] and eventually (enters[r, Opened] and r.target' = q
     and after (((not gapAsWritten[r, q]) until replaces[r, q]) and ((not replaces[r, q]) until outside)))
 }
-run Case_AsWrittenTheGapStartsAtTheOpening_AsWritten { designAsWritten and caseAsWrittenTheGapStartsAtTheOpening } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_AsWrittenTheGapStartsAtTheOpening_MergeWithoutHash { designMergeWithoutHash and caseAsWrittenTheGapStartsAtTheOpening } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AsWrittenTheGapStartsAtTheOpening_AsWritten { caseAsWrittenTheGapStartsAtTheOpening } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_AsWrittenTheGapStartsAtTheOpening_AsWrittenMerge { caseAsWrittenTheGapStartsAtTheOpening } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 1
 
 // The second file of a batch is replaced, after an outsider has acted.
 pred caseTheFileHeldIsTheFileThatWasRead {
   some r: Run, q: r.batch, f: File | eventually (reads[r, q] and f = fileAt[q.path]
     and after eventually (outside and after eventually (replaces[r, q] and some r.reported)))
 }
-run Case_TheFileHeldIsTheFileThatWasRead_AsWritten { designAsWritten and caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_TheFileHeldIsTheFileThatWasRead_SecondLook { designSecondLook and caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_TheFileHeldIsTheFileThatWasRead_FlushLocked { designFlushLocked and caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_TheFileHeldIsTheFileThatWasRead_AsWritten { caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_TheFileHeldIsTheFileThatWasRead_SecondLook { caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_TheFileHeldIsTheFileThatWasRead_FlushLocked { caseTheFileHeldIsTheFileThatWasRead } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // One batch: its own result appears at one path, and what an outsider left at the other.
 pred caseWhatAppearsIsWhatWasAsked {
@@ -811,10 +861,10 @@ pred caseWhatAppearsIsWhatWasAsked {
     eventually (replaces[r, q2] and q2.path.(Disk.names').bytes' != q2.result[q2.madeFor])
   }
 }
-run Case_WhatAppearsIsWhatWasAsked_AsWritten { designAsWritten and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_WhatAppearsIsWhatWasAsked_SecondLook { designSecondLook and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_WhatAppearsIsWhatWasAsked_FlushLocked { designFlushLocked and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_WhatAppearsIsWhatWasAsked_MergeWithoutHash { designMergeWithoutHash and caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_WhatAppearsIsWhatWasAsked_AsWritten { caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_WhatAppearsIsWhatWasAsked_SecondLook { caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_WhatAppearsIsWhatWasAsked_FlushLocked { caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_WhatAppearsIsWhatWasAsked_MergeWithoutHash { caseWhatAppearsIsWhatWasAsked } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 1
 
 // An outsider has written, Kerf has replaced, and a crash gives the path other contents than it just had,
 // from a file that no outsider left like that.
@@ -822,16 +872,16 @@ pred caseACrashLeavesAWholeFile {
   some p: Path, c: Contents | eventually (outside and after eventually (crashShows[p, c] and c != seenAt[p]
     and some Run.temp & fileAt[p]))
 }
-run Case_ACrashLeavesAWholeFile_AsWritten { designAsWritten and caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_ACrashLeavesAWholeFile_SecondLook { designSecondLook and caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_ACrashLeavesAWholeFile_FlushLocked { designFlushLocked and caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ACrashLeavesAWholeFile_AsWritten { caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_ACrashLeavesAWholeFile_SecondLook { caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_ACrashLeavesAWholeFile_FlushLocked { caseACrashLeavesAWholeFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // The exception: a file torn from an outsider's write.
 pred caseACrashLeavesAWholeFile_Torn {
   some p: Path, c: Contents | (c != seenAt[p]) until
     (Now.op = Crash and c != seenAt[p] and p.(Disk.names') in Outside.loose and c = p.(Disk.names').bytes')
 }
-run Case_ACrashLeavesAWholeFile_Torn_AsWritten { designAsWritten and caseACrashLeavesAWholeFile_Torn } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ACrashLeavesAWholeFile_Torn_AsWritten { caseACrashLeavesAWholeFile_Torn } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
 
 // The old file, after an outsider has made the old one.
 pred caseACrashLeavesTheOldFileOrTheNewOne_Old {
@@ -839,7 +889,7 @@ pred caseACrashLeavesTheOldFileOrTheNewOne_Old {
     and after ((not (outside or Now.op = SwapStaged)) until (Now.op = Crash and r.phase = Renamed
       and q.path.(Disk.names').bytes' = q.madeFor))))
 }
-run Case_ACrashLeavesTheOldFileOrTheNewOne_Old_FlushLocked { designFlushLocked and caseACrashLeavesTheOldFileOrTheNewOne_Old } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ACrashLeavesTheOldFileOrTheNewOne_Old_FlushLocked { caseACrashLeavesTheOldFileOrTheNewOne_Old } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // The new file, after an outsider has made the old one.
 pred caseACrashLeavesTheOldFileOrTheNewOne_New {
@@ -847,7 +897,7 @@ pred caseACrashLeavesTheOldFileOrTheNewOne_New {
     and after ((not (outside or Now.op = SwapStaged)) until (Now.op = Crash and r.phase = Renamed
       and q.path.(Disk.names').bytes' = q.result[q.madeFor]))))
 }
-run Case_ACrashLeavesTheOldFileOrTheNewOne_New_FlushLocked { designFlushLocked and caseACrashLeavesTheOldFileOrTheNewOne_New } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ACrashLeavesTheOldFileOrTheNewOne_New_FlushLocked { caseACrashLeavesTheOldFileOrTheNewOne_New } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // The write is reported, an outsider has acted, the system crashes, and the result is there.
 pred caseAReportedWriteSurvivesACrash {
@@ -855,19 +905,19 @@ pred caseAReportedWriteSurvivesACrash {
     installsFlushed[r, q, c] and after ((not someoneElseTakesOver[r, q]) until (Now.op = Crash
       and q in r.reported and after seenAt[q.path] = c))))
 }
-run Case_AReportedWriteSurvivesACrash_AsWritten { designAsWritten and caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_AReportedWriteSurvivesACrash_SecondLook { designSecondLook and caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_AReportedWriteSurvivesACrash_FlushLocked { designFlushLocked and caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AReportedWriteSurvivesACrash_AsWritten { caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_AReportedWriteSurvivesACrash_SecondLook { caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_AReportedWriteSurvivesACrash_FlushLocked { caseAReportedWriteSurvivesACrash } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // Two files, an outsider between the readings, and a write.
 pred caseEveryFileIsReadBeforeTheFirstWrite {
   some r: Run, disj q1, q2: r.batch | eventually (readsWhatItNames[r, q1] and after eventually (outside
     and after eventually (readsWhatItNames[r, q2] and after eventually writes[r])))
 }
-run Case_EveryFileIsReadBeforeTheFirstWrite_AsWritten { designAsWritten and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_EveryFileIsReadBeforeTheFirstWrite_SecondLook { designSecondLook and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_EveryFileIsReadBeforeTheFirstWrite_FlushLocked { designFlushLocked and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_EveryFileIsReadBeforeTheFirstWrite_MergeWithoutHash { designMergeWithoutHash and caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_EveryFileIsReadBeforeTheFirstWrite_AsWritten { caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_EveryFileIsReadBeforeTheFirstWrite_SecondLook { caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_EveryFileIsReadBeforeTheFirstWrite_FlushLocked { caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_EveryFileIsReadBeforeTheFirstWrite_MergeWithoutHash { caseEveryFileIsReadBeforeTheFirstWrite } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, exactly 1 MergeWithoutHash expect 1
 
 // Both requests fit, and the other Kerf writes one of them.
 pred caseABatchThatNamesOnePathTwiceWritesNothing {
@@ -875,9 +925,9 @@ pred caseABatchThatNamesOnePathTwiceWritesNothing {
   some disj r1, r2: Run, disj q1, q2: r1.batch | q1.path = q2.path and q1.hash = q2.hash and q1.hash = seenAt[q1.path]
     and q1 in r2.batch and eventually does[r1, Refuse] and eventually writes[r2]
 }
-run Case_ABatchThatNamesOnePathTwiceWritesNothing_AsWritten { designAsWritten and caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_ABatchThatNamesOnePathTwiceWritesNothing_SecondLook { designSecondLook and caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_ABatchThatNamesOnePathTwiceWritesNothing_FlushLocked { designFlushLocked and caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ABatchThatNamesOnePathTwiceWritesNothing_AsWritten { caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_ABatchThatNamesOnePathTwiceWritesNothing_SecondLook { caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_ABatchThatNamesOnePathTwiceWritesNothing_FlushLocked { caseABatchThatNamesOnePathTwiceWritesNothing } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // Two files are installed and reported, and an outsider has acted.
 pred caseAReportedWriteHappened {
@@ -885,35 +935,35 @@ pred caseAReportedWriteHappened {
   some r: Run | #r.batch = 2 and (all q: r.batch | asksForAChange[q] and eventually installs[r, q])
     and eventually r.batch in r.reported
 }
-run Case_AReportedWriteHappened_AsWritten { designAsWritten and caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_AReportedWriteHappened_SecondLook { designSecondLook and caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_AReportedWriteHappened_FlushLocked { designFlushLocked and caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AReportedWriteHappened_AsWritten { caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_AReportedWriteHappened_SecondLook { caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_AReportedWriteHappened_FlushLocked { caseAReportedWriteHappened } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // An outsider has made one of the files; then two files are written.
 pred caseAnUndisturbedRunFinishes {
   some r: Run | outside and not twoFilesAreWritten[r] and after twoFilesAreWritten[r]
 }
-run Case_AnUndisturbedRunFinishes_AsWritten { designAsWritten and caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_AnUndisturbedRunFinishes_SecondLook { designSecondLook and caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_AnUndisturbedRunFinishes_FlushLocked { designFlushLocked and caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_AnUndisturbedRunFinishes_AsWritten { caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_AnUndisturbedRunFinishes_SecondLook { caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_AnUndisturbedRunFinishes_FlushLocked { caseAnUndisturbedRunFinishes } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // A run ends because its file changed under the lock, and the other one because it is done.
 pred caseEveryRunEnds {
   some disj r1, r2: Run | getsTurns[r1] and getsTurns[r2] and eventually (some Disk.lock.r1 and outside
     and after eventually (does[r1, Refuse] and after eventually finished[r2])) and some r2.batch
 }
-run Case_EveryRunEnds_AsWritten { designAsWritten and caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_EveryRunEnds_SecondLook { designSecondLook and caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_EveryRunEnds_FlushLocked { designFlushLocked and caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_EveryRunEnds_AsWritten { caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_EveryRunEnds_SecondLook { caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_EveryRunEnds_FlushLocked { caseEveryRunEnds } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // A lock is held while an outsider acts, and is gone when the file is reported.
 pred caseALockEndsWithItsFile {
   some r: Run | eventually (some Disk.lock.r and outside and after eventually (some Disk.lock.r
     and after (no Disk.lock.r and r.target in r.reported)))
 }
-run Case_ALockEndsWithItsFile_AsWritten { designAsWritten and caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_ALockEndsWithItsFile_SecondLook { designSecondLook and caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
-run Case_ALockEndsWithItsFile_FlushLocked { designFlushLocked and caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps expect 1
+run Case_ALockEndsWithItsFile_AsWritten { caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 14..14 steps, 0 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_ALockEndsWithItsFile_SecondLook { caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 16..16 steps, exactly 1 SecondLook, 0 FlushLocked, 0 MergeWithoutHash expect 1
+run Case_ALockEndsWithItsFile_FlushLocked { caseALockEndsWithItsFile } for 3 but 2 Run, 3 Request, 2 Path, 5 File, 18..18 steps, exactly 1 SecondLook, exactly 1 FlushLocked, 0 MergeWithoutHash expect 1
 
 // ============================================================================
 // 7. Runs

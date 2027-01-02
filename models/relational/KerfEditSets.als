@@ -73,7 +73,10 @@ sig Table { insertAt: one Offset }
 sig NewKey in Edit { table: one Table }
 // A found place, as `scan` and the codecs emit it (RFC 4 section 2.1): the bytes that matched, and one
 // span around them. In a quotation the marks at the start of each line lie in the span and did not match.
-sig Place { found: some Offset }
+sig Place {
+  found: some Offset,
+  start, stop: lone Offset              // the span it hands over, if any: [start, stop)
+}
 fact FoundInTheFile { Place.found in bytesOfFile }
 pred inPieces[p: Place] { some b: bytesOfFile - p.found | some p.found & off/prevs[b] and some p.found & off/nexts[b] }
 // Exists: a place in pieces hands over its pieces and no span, so no edit can be made from it until Tally
@@ -81,11 +84,12 @@ pred inPieces[p: Place] { some b: bytesOfFile - p.found | some p.found & off/pre
 // request has one `span` and nothing that says where it came from.
 lone sig PiecesHaveNoSpan {}
 fact HandOver {
-  all e: Edit, p: e.from {
-    e.lo in p.found and no p.found & off/prevs[e.lo]
-    some off/prev[e.hi] & p.found and no p.found & off/nexts[off/prev[e.hi]]
-    some PiecesHaveNoSpan implies not inPieces[p]
+  all p: Place | (some PiecesHaveNoSpan and inPieces[p]) implies no p.start + p.stop else {
+    one p.start and one p.stop
+    p.start in p.found and no p.found & off/prevs[p.start]
+    off/prev[p.stop] in p.found and no p.found & off/nexts[off/prev[p.stop]]
   }
+  all e: Edit, p: e.from | some p.start and e.lo = p.start and e.hi = p.stop
 }
 fact MergeLowering { all k: NewKey | k.lo = k.table.insertAt and k.hi = k.lo }
 
@@ -232,6 +236,11 @@ assert AnEditFromAPlaceReplacesOnlyWhatWasFound {
     }
 }
 
+// The other half: a place whose bytes follow each other can be edited. No charter row says it. Both designs.
+assert APlaceInOnePieceHandsOverASpan {
+  all p: Place | (all b: p.found | some off/next[b] & p.found or no off/nexts[b] & p.found) implies some p.start
+}
+
 // ============================================================================
 // The filter: text on standard input, edited text on standard output (charter verb V23, O3, decision D7)
 // ============================================================================
@@ -292,6 +301,7 @@ check ASetWithoutConflictIsAccepted for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Plac
 check AcceptedMeansEveryEditIsDone for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
 check AMergeOfNewKeysNeedsAStatedOrder for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
 check AnEditFromAPlaceReplacesOnlyWhatWasFound for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
+check APlaceInOnePieceHandsOverASpan for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
 check TheFilterChangesTheTextAsAskedOrRefuses for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
 check TheFilterRefusesOnlyForAReason for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 0
 
@@ -349,6 +359,9 @@ run Case_AMergeOfNewKeysNeedsAStatedOrder_With {
 } for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
 run Case_AnEditFromAPlaceReplacesOnlyWhatWasFound {
   some PiecesHaveNoSpan and some e: Edit, p: Place, a: Arrival | rewritten[e, p, a] and #p.found > 1 and some kept[a]
+} for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
+run Case_APlaceInOnePieceHandsOverASpan {
+  some PiecesHaveNoSpan and some p: Place | #p.found > 1 and not inPieces[p]
 } for 5 but 4 Edit, 1 Arrival, 2 Table, 2 Place, 2 Text, 2 Call expect 1
 // The same edits, one text that they name and one that they do not.
 run Case_TheFilterChangesTheTextAsAskedOrRefuses {
