@@ -1,4 +1,4 @@
-# Executable Hostile-Filesystem World for `kerf splice --in-place`
+# Design Sketch: Executable Hostile-Filesystem World for `kerf splice --in-place`
 
 > [!NOTE]
 > **Status — Design-Stage Executable Sketch (`W1`):** `kerf` has no shipped in-place Rust implementation yet. `src/protocol.rs` and `src/real_os.rs` are two independent encodings of the protocol specified in `docs/checks/in-place-protocol-facts.md` and RFC 4 §4.2, and `ProtocolConfig::baseline_buggy()` is a configurable pre-repair baseline rather than shipped product code. Passing tests here verify the **protocol design**, not a shipped binary; once `kerf`'s Ring-2/Ring-3 `AtomicFileTx` crate lands, this world is intended to drive the real implementation directly through its `Fs` port.
