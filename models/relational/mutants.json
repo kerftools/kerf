@@ -408,6 +408,18 @@
     "caught_by": ["AnEditFromAPlaceReplacesOnlyWhatWasFound"]
   },
   {
+    "model": "KerfEditSets", "name": "merge_puts_a_key_elsewhere",
+    "fault": "a new key does not go where its table ends",
+    "edits": [["| k.lo = k.table.insertAt and k.hi = k.lo }", "| k.hi = k.lo }"]],
+    "caught_by": ["AMergeOfNewKeysNeedsAStatedOrder"]
+  },
+  {
+    "model": "KerfEditSets", "name": "span_ends_too_early",
+    "fault": "the span of a found place stops before its last byte",
+    "edits": [[" and no p.found & off/nexts[off/prev[e.hi]]\n", "\n"]],
+    "caught_by": ["AnEditFromAPlaceReplacesOnlyWhatWasFound"]
+  },
+  {
     "model": "KerfEditSets", "name": "line_order_decides",
     "fault": "edits at one offset are always accepted, in the order of arrival (decision D4, option c)",
     "edits": [["startsSettled and all l", "all l"], ["(startsSettled implies line/lt[e1.rank, e2.rank] else line/lt[a.at[e1], a.at[e2]])", "line/lt[a.at[e1], a.at[e2]]"], ["(off/lte[l.hi, r.lo] and (l.hi = r.lo implies not insertion[l] and not insertion[r]))", "off/lte[l.hi, r.lo]"]],

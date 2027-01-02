@@ -78,6 +78,15 @@
  *     E-6  Steps happen one after the other (`Steps`). A step that the RFC describes as one, such as
  *          opening the file, or the system call that compares an identity, is one step here.
  *
+ * WHAT THE STATEMENTS READ THE STATE THROUGH. Sections 2 and 5 share these, so a fault in them would move
+ * both; what they leave out is unseen everywhere in this file.
+ *   `fileAt` which file a path names, as a program sees it. Not what a crash may leave (`mayName`), not the
+ *            directory it is in, not whether the name is a link.
+ *   `seenAt` the bytes of that file. Not its owner, mode, times or attributes, and not that a reader needs
+ *            time to read them.
+ *   `phase`, `target`, `fd`, `temp`, `reported`: what Kerf believes. The statements about the disk compare
+ *            them with `names`, `bytes` and `lock`.
+ *
  * A HASH DOES NOT SEE ONE INSTANT. The hash under the lock is read in two steps, one for each half, and
  * others may write in between: `Limit_TheHashOfAFileThatNeverWas`. The first read of a file is one
  * step: with a hash in the request its result is what the edits were made for, however it was read;
