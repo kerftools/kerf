@@ -333,6 +333,7 @@ Where Kerf relies on Splicery, both sides:
 Not used in A to I.
 
 - **Alloy model.** R2:184-189 and VB:14 report three assertions without counterexample and 16 of 16 altered copies caught. `README.md:84`, `AGENTS.md:79` and #12, #15, #16, #17 describe an earlier version of it.
+  Note added later on 2027-01-01: this model is no longer in the repository. Every `ALS` line number in this file, and rows X8 and S10 where they cite the model, refer to it at `47b3dd4`. Its replacement is `models/relational/KerfInPlace.als` and `KerfEditSets.als`, which cover neither `..` nor symbolic links.
 - **Restated premises.** An earlier audit found that assertion lines ALS:370-372, 421-422 and 441 repeat lines of the mechanism they test (205, 207, 209; 270-271; 342). A second review disputes the finding on line 441. Not resolved.
 - **The model and the RFC.** The model keeps anchors of the surrounding tree identical (ALS:208); no assertion asks for it, and the RFC's list of what is compared (R3:169) does not name anchors. The model treats one edit at a time (ALS:119-130); the RFC checks batches. Splicery's theorems appear in its header comment only (ALS:8-11).
 - **Basis table.** `scripts/check_basis.py` is reported to print 0/24, 10/24 and 24/24. The earlier survey ran it. Each tool row has five flags set by hand, and every Kerf row is marked free of faults though none exists. The table marks Tally as `shipped`; Tally has no code.

@@ -1,0 +1,19 @@
+{
+  "version": 4,
+  "allow": [
+    {
+      "model": "KerfEditSets",
+      "assert": "OrderOfArrivalDoesNotMatter",
+      "conjunct": 3,
+      "flag": "conjunct-core-size<=3",
+      "reason": "That texts stand in the same order follows from the sort and the check before it, and from nothing else: two clauses are all there is."
+    },
+    {
+      "model": "KerfEditSets",
+      "assert": "AcceptedMeansEveryEditIsDone",
+      "conjunct": 4,
+      "flag": "conjunct-core-size<=3",
+      "reason": "Of two texts one stands left of the other: this follows from the sort and the definition of a stated order, and from nothing else. The planted fault equal_ranks_accepted breaks it."
+    }
+  ]
+}
