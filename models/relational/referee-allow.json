@@ -2,110 +2,11 @@
   "version": 4,
   "allow": [
     {
-      "model": "KerfInPlace",
-      "id": "open_#2",
-      "text": "no t . bytes",
-      "reason": "The staged file is a new one (O_EXCL). `lone` in the declaration of `bytes` says nearly the same: a file in use keeps its one contents."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "overwrite#1",
-      "text": "some f . bytes",
-      "reason": "Says what the model means by a file without bytes: one that is not in use. It limits no actor."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "overwrite#2",
-      "text": "some f . bytes '",
-      "reason": "Says what the model means by a file without bytes: one that is not in use. It limits no actor."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "saveByRename#1",
-      "text": "some f . bytes '",
-      "reason": "Says what the model means by a file without bytes: one that is not in use. It limits no actor."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "swapStaged#1",
-      "text": "some f . bytes",
-      "reason": "Says what the model means by a file without bytes: one that is not in use. It limits no actor."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "crash#6",
-      "text": "all f : File | some f . bytes ' iff some f . bytes",
-      "reason": "Says what the model means by a file without bytes: one that is not in use. It limits no actor."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "remove#2",
-      "text": "Disk . mayBeGone ' = Disk . mayBeGone + p",
-      "reason": "Gives the outside a move, it does not limit one: a removal may or may not survive a crash. The run Attack_CrashAfterARemoval needs it."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "crash#11",
-      "text": "Foreign ' = Foreign",
-      "reason": "The history of outside writes, read only by the asserts, does not change in a crash."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "Start#10",
-      "text": "no Foreign",
-      "reason": "The history of outside writes starts empty. A file marked at the start would only be excused."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "Start#4",
-      "text": "no r . base",
-      "reason": "Nothing has been read at the start. `lone` in the declaration of `base` says nearly the same: what is read later must equal what is there."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "strays#2",
-      "text": "r . target . path = p",
-      "reason": "Names the path that is replaced. With one path it says nothing. With two, leaving it out gives KerfStraysOnlyAfterAnOutsideRename a counterexample (measured)."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "onlyKerf",
-      "reason": "Keeps other writers and crashes out of a run. Only runs use it, on purpose: it assumes nothing in an assert."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "refusedFor",
-      "reason": "Names a refusal and its reason in a run. Only runs use it, on purpose: it assumes nothing in an assert."
-    },
-    {
-      "model": "KerfInPlace",
-      "id": "changesSomething",
-      "reason": "Keeps a run from showing an edit that changes nothing. Only runs use it, on purpose: it assumes nothing in an assert."
-    },
-    {
       "model": "KerfEditSets",
       "assert": "OrderOfArrivalDoesNotMatter",
       "conjunct": 3,
       "flag": "conjunct-core-size<=3",
       "reason": "That texts stand in the same order follows from the sort and the check before it, and from nothing else: two clauses are all there is."
-    },
-    {
-      "model": "KerfEditSets",
-      "assert": "AConflictIsRefused",
-      "flag": "core-partly-restates-assert",
-      "reason": "The shared clauses are the two definitions `insertion` and `orderStated`: what an edit of width zero is, and when two of them state their order. The assert is about any two edits and the bytes they name; the mechanism compares neighbours in a sorted list. A wrong `orderStated` is caught by AcceptedMeansEveryEditIsDone (planted fault equal_ranks_accepted), and crossing_replacements_accepted shows that this assert sees what the others miss."
-    },
-    {
-      "model": "KerfEditSets",
-      "assert": "ASetWithoutConflictIsAccepted",
-      "flag": "core-partly-restates-assert",
-      "reason": "The shared clauses are the two definitions `insertion` and `orderStated`: what an edit of width zero is, and when two of them state their order. The assert is about any two edits and the bytes they name; the mechanism compares neighbours in a sorted list. A wrong `orderStated` is caught by AcceptedMeansEveryEditIsDone (planted fault equal_ranks_accepted), and cheat_refuses_everything shows that this assert sees what the others miss."
-    },
-    {
-      "model": "KerfEditSets",
-      "assert": "AMergeOfNewKeysNeedsAStatedOrder",
-      "flag": "core-partly-restates-assert",
-      "reason": "The shared clause is the switch `some StatedOrder`, which says for which design the assert speaks."
     },
     {
       "model": "KerfEditSets",
