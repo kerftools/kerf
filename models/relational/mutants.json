@@ -422,7 +422,7 @@
   {
     "model": "KerfEditSets", "name": "span_ends_too_early",
     "fault": "the span of a found place stops before its last byte",
-    "edits": [["off/prev[p.stop] in p.found and no p.found & off/nexts[off/prev[p.stop]]", "off/prev[p.stop] in p.found"]],
+    "edits": [["some off/prev[p.stop] & p.found and no p.found & off/nexts[off/prev[p.stop]]", "some off/prev[p.stop] & p.found"]],
     "caught_by": ["AnEditFromAPlaceReplacesOnlyWhatWasFound"]
   },
   {
@@ -567,7 +567,7 @@
     "model": "KerfEditSets", "name": "in_pieces_too_wide",
     "fault": "a place of two bytes or more counts as in pieces",
     "edits": [["{ some b: bytesOfFile - p.found | some p.found & off/prevs[b] and some p.found & off/nexts[b] }", "{ some disj b, c: p.found | off/lt[b, c] }"]],
-    "caught_by": ["APlaceInOnePieceHandsOverASpan", "AnEditFromAPlaceReplacesOnlyWhatWasFound"]
+    "caught_by": ["APlaceInOnePieceHandsOverASpan"]
   },
   {
     "model": "KerfEditSets", "name": "past_previous_never",

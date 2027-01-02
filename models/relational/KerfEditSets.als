@@ -87,7 +87,7 @@ fact HandOver {
   all p: Place | (some PiecesHaveNoSpan and inPieces[p]) implies no p.start + p.stop else {
     one p.start and one p.stop
     p.start in p.found and no p.found & off/prevs[p.start]
-    off/prev[p.stop] in p.found and no p.found & off/nexts[off/prev[p.stop]]
+    some off/prev[p.stop] & p.found and no p.found & off/nexts[off/prev[p.stop]]
   }
   all e: Edit, p: e.from | some p.start and e.lo = p.start and e.hi = p.stop
 }
